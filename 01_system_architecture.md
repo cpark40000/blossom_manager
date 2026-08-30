@@ -220,6 +220,7 @@ events
 - venue_id nullable
 - venue_text nullable
 - description nullable
+- is_official_attendance boolean default false
 - lesson_enabled boolean
 - lesson_weight numeric default 0.5
 - status
@@ -239,7 +240,7 @@ MEETING
 ETC
 ```
 
-강습 +0.5 규칙처럼 이벤트 하나가 여러 속성을 동시에 가질 수 있으므로 `event_type` 하나만으로 모든 규칙을 표현하지 말고 `lesson_enabled`, `attendance_weight` 같은 별도 속성을 사용할 수 있게 설계한다.
+강습 +0.5 규칙처럼 이벤트 하나가 여러 속성을 동시에 가질 수 있으므로 `event_type` 하나만으로 모든 규칙을 표현하지 말고 `is_official_attendance`, `lesson_enabled`, `attendance_weight` 같은 별도 속성을 사용할 수 있게 설계한다. 일정 등록·수정 화면에서 “출석왕·출석 통계에 포함하는 공식 일정”을 명시적으로 선택한다. 친선경기·번개·대회는 기본적으로 선택하지 않는다.
 
 ---
 
@@ -456,7 +457,10 @@ UI에서는 사전 당번 칩을 누르면 해당 회원을 실제 수행자로 
 - base_present_score
 - lesson_bonus_score
 - consecutive_win_cooldown_months
-- exclude_roles
+- excluded_positions: DIRECTOR | COACH
+- include_mid_month_joiners boolean
+- tie_break_rule: PREVIOUS_MONTH_SCORE_THEN_OPERATOR_DECISION
+- allow_co_winners boolean
 - active
 - effective_from
 - effective_to nullable
@@ -466,13 +470,37 @@ UI에서는 사전 당번 칩을 누르면 해당 회원을 실제 수행자로 
 
 ```text
 일반 출석: +1.0
-강습 참석: 추가 +0.5
-직전 3개월 출석왕: 수상 후보 제외
-감독/코치: 집계 제외
-동점: 실제 출석 횟수 → 강습 횟수 → 추첨/관리자 결정
+공식 강습 일정 참석: 추가 +0.5
+친선경기·번개·대회·취소 일정: 점수 제외
+가입월의 중도 가입자: 후보 포함
+최근 3개월 출석왕: 수상 후보 제외
+감독/코치: 수상 대상 제외
+동점: 전달 출석 점수 비교 → 전달까지 동점이면 운영진 결정
+운영진 합의 시: 공동 수상 가능
 ```
 
 **점수 계산 결과는 원천 데이터로부터 언제든 재계산할 수 있어야 한다.**
+
+## attendance_awards
+
+한 달에 공동 수상자가 여러 명일 수 있으므로 `award_month`를 단일 수상자로 제한하지 않는다.
+
+```text
+- id
+- award_month
+- member_id
+- calculated_score
+- previous_month_score nullable
+- award_type: SINGLE | CO_WINNER
+- decision_reason nullable
+- decided_by nullable
+- policy_snapshot_json
+- created_at
+
+UNIQUE(award_month, member_id)
+```
+
+전달 점수까지 동점이라 운영진이 결정한 경우, `decision_reason`과 결정자를 저장한다. 공동 수상도 각 회원의 결과 행을 별도로 저장한다.
 
 ---
 

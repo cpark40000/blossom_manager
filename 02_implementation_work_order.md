@@ -71,8 +71,11 @@ ETC
 
 ```text
 lesson_enabled
+is_official_attendance
 attendance_weight
 ```
+
+`is_official_attendance`는 출석왕 점수에 포함할 공식 일정 여부다. 일정 등록·수정 UI에서 “출석왕·출석 통계에 포함하는 공식 일정” 체크로 제공한다. 친선경기·번개·대회는 기본적으로 해제하며, 이벤트 유형만으로 점수 포함 여부를 판단하지 않는다.
 
 ### 검증
 
@@ -86,19 +89,16 @@ attendance_weight
 
 ```text
 일반 출석 = 1.0점
-강습 참여 = 추가 0.5점
-직전 3개월 출석왕 = 후보 제외
-감독/코치 = 출석률 및 출석왕 대상 제외 가능
+공식 강습 일정 참여 = 추가 0.5점
+친선경기·번개·대회·취소 일정 = 점수 제외
+활성 회원 중 감독/코치 = 출석왕 대상 제외
+가입월 중도 가입자 = 출석왕 후보 포함
+최근 3개월 출석왕 = 후보 제외
+동점 = 전달 출석 점수 비교, 전달까지 동점이면 운영진 결정
+운영진 합의 = 복수 공동 수상 가능
 ```
 
-### 반드시 결정할 정책
-
-- 지각의 점수
-- 친선경기 점수
-- 대회 점수
-- 동점자 처리
-- 중도 가입자의 출석률 분모
-- 일정 취소 시 처리
+지각 점수처럼 아직 확정되지 않은 세부 정책은 이후 별도로 확정한다.
 
 ### 검증
 
@@ -732,6 +732,7 @@ previous winners
 
 ```text
 score
+previous_month_score
 eligible
 exclusion_reason
 breakdown
@@ -750,9 +751,11 @@ breakdown
 }
 ```
 
+후보는 활성 회원 중 감독·코치를 제외하고, 가입월의 중도 가입자도 포함한다. 점수에는 `is_official_attendance=true`이고 취소되지 않은 일정의 `PRESENT` 기록만 포함한다. 강습 보너스는 같은 조건에서 `lesson_enabled=true`일 때만 더한다.
+
 ---
 
-## Task 14.2 — 3개월 연속 수상 제한
+## Task 14.2 — 최근 3개월 수상 제한 및 동점 처리
 
 현재 선정 기간 이전 N개월 Award 기록 조회.
 
@@ -766,6 +769,21 @@ consecutive_win_cooldown_months=3
 
 지난달 출석왕이 현재 점수 1위이더라도 규칙에 의해 제외되는 fixture 작성.
 
+동점 처리:
+
+```text
+1. 당월 점수 내림차순
+2. 동점이면 전달 출석 점수 내림차순
+3. 전달까지 동점이면 운영진이 단독 또는 복수 공동 수상자로 결정
+```
+
+### 검증
+
+- 가입월 중도 가입자가 후보에 포함되는 fixture
+- 친선경기·번개·대회·취소 일정이 점수에서 제외되는 fixture
+- 당월 동점에서 전달 점수가 높은 회원이 선정되는 fixture
+- 전달까지 동점인 두 명 이상을 운영진이 공동 수상자로 저장하는 fixture
+
 ---
 
 ## Task 14.3 — 출석왕 결과 저장
@@ -773,15 +791,20 @@ consecutive_win_cooldown_months=3
 ```text
 attendance_awards
 - id
+- award_month
 - period_start
 - period_end
 - member_id
-- score
+- calculated_score
+- previous_month_score nullable
+- award_type: SINGLE | CO_WINNER
+- decision_reason nullable
+- decided_by nullable
 - policy_snapshot_json
 - created_at
 ```
 
-`policy_snapshot_json`을 저장하면 나중에 규칙이 바뀌어도 당시 선정 근거를 확인할 수 있다.
+한 달에 공동 수상자가 여러 명일 수 있으므로 `UNIQUE(award_month, member_id)`만 적용한다. `policy_snapshot_json`을 저장하면 나중에 규칙이 바뀌어도 당시 선정 근거를 확인할 수 있으며, 운영진 결정은 사유와 결정자를 함께 저장한다.
 
 ---
 
@@ -901,6 +924,9 @@ DELETE_AFTER_N_DAYS
 출석률 계산
 강습 +0.5 계산
 3개월 수상 제한
+공식 일정·친선경기·번개·대회 점수 포함 여부
+가입월 중도 가입자 후보 포함
+당월·전달 동점 처리 및 공동 수상
 취소 일정 제외
 가입일 기준 분모 계산
 당번 count
