@@ -326,7 +326,7 @@ def list_event_photos(event_id: str, _: Member = Depends(current_member), sessio
 
 
 @app.get("/photos/{photo_id}/content")
-def get_photo_content(photo_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)):
+def get_photo_content(photo_id: str, _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)):
     photo = session.get(EventPhoto, photo_id)
     if photo is None:
         raise HTTPException(status_code=404, detail="photo not found")

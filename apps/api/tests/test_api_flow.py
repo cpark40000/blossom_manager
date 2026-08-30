@@ -196,6 +196,7 @@ def test_member_cannot_confirm_attendance() -> None:
             json={"records": [{"member_id": member.id, "status": "PRESENT"}]},
         )
         assert response.status_code == 403
+        assert client.get("/photos/missing/content", headers=headers).status_code == 403
     finally:
         app.dependency_overrides.clear()
         session.close()
