@@ -124,6 +124,17 @@ def update_event(event_id: str, payload: EventUpdate, actor: Member = Depends(cu
     return event
 
 
+@app.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event(event_id: str, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> None:
+    event = session.get(Event, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    if event.created_by != actor.id and actor.system_role not in (SystemRole.ADMIN, SystemRole.OPERATOR):
+        raise HTTPException(status_code=403, detail="cannot delete another member's event")
+    session.delete(event)
+    session.commit()
+
+
 @app.get("/events/{event_id}/attendance")
 def get_attendance(event_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[AttendanceRecord]:
     return list(session.scalars(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id)))
