@@ -53,10 +53,15 @@ function NewEventForm() {
     } finally { setSaving(false); }
   }
 
+  function changeEventType(value: string) {
+    setEventType(value);
+    setLesson(value === "LESSON");
+  }
+
   return <main><header><p>새 일정</p><h1>일정 등록</h1></header>
     <form className="card form" onSubmit={submit}>
       <label>일정명<input value={title} onChange={e => setTitle(e.target.value)} required /></label>
-      <label>유형<select value={eventType} onChange={e => setEventType(e.target.value)}><option value="TRAINING">훈련</option><option value="LESSON">강습</option><option value="FRIENDLY_MATCH">친선 경기</option><option value="TOURNAMENT">대회</option><option value="ETC">기타</option></select></label>
+      <label>유형<select value={eventType} onChange={e => changeEventType(e.target.value)}><option value="TRAINING">훈련</option><option value="LESSON">강습</option><option value="FRIENDLY_MATCH">친선 경기</option><option value="TOURNAMENT">대회</option><option value="ETC">기타</option></select></label>
       <label>시작 일시<input type="datetime-local" value={startAt} onChange={e => setStartAt(e.target.value)} required /></label>
       <label>구장<select value={venue} onChange={e => setVenue(e.target.value as (typeof venues)[number])}>{venues.map(item => <option value={item} key={item}>{item}</option>)}</select></label>
       {venue === "기타" && <label>기타 구장<input value={customVenue} onChange={e => setCustomVenue(e.target.value)} placeholder="구장명 또는 주소를 입력해주세요" required /></label>}
