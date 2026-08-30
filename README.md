@@ -75,4 +75,6 @@ npm run dev
 
 브라우저에서 `http://localhost:3000/login`에 접속해 위에서 만든 관리자 계정으로 로그인한다. API 문서는 `http://127.0.0.1:8000/docs`에서 확인할 수 있다. API 주소를 바꿀 때는 Web 실행 환경에 `NEXT_PUBLIC_API_URL`을 설정한다.
 
+운영 환경은 `.env.example`을 참고해 `POSTGRES_PASSWORD`, 32자 이상의 `AUTH_SECRET`, 실제 Web 주소에 맞는 `CORS_ORIGINS`를 설정한 뒤 `docker compose up -d --build`로 실행한다. 운영 모드에서는 기본 개발 비밀키로 API가 시작되지 않는다.
+
 로컬 PostgreSQL은 `docker compose -f docker-compose.dev.yml up -d`로 실행할 수 있다. 실제 비밀값은 `.env`에만 넣고 커밋하지 않는다.

@@ -1,0 +1,13 @@
+{
+  "name": "블라썸 풋살 관리",
+  "short_name": "블라썸",
+  "description": "블라썸 풋살 동호회 일정·출석·당번 관리",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#e11d48",
+  "lang": "ko",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
