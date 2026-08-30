@@ -16,7 +16,6 @@ nav .active{color:#e11d48;font-weight:700}
 .compact{font-size:13px}
 .month-controls{display:flex;justify-content:space-between;margin-bottom:14px}
 .month-controls button{border:0;background:#e2e8f0;border-radius:8px;padding:7px 12px}
-.calendar-guide{margin:-10px 0 14px;color:#64748b;font-size:13px}
 .calendar-weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:5px;text-align:center;color:#64748b;font-size:12px;font-weight:700}
 .calendar-weekdays span:first-child{color:#dc2626}
 .calendar-weekdays span:last-child{color:#2563eb}

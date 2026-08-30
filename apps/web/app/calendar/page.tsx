@@ -48,8 +48,7 @@ export default function CalendarPage() {
 
   return <main>
     <header className="page-heading"><div><p>{year}년 {month + 1}월</p><h1>캘린더</h1></div></header>
-    <p className="calendar-guide">일정을 등록할 날짜를 눌러주세요.</p>
-    <div className="month-controls"><button onClick={() => setCursor(new Date(year, month - 1, 1))}>이전</button><button onClick={() => setCursor(new Date())}>오늘</button><button onClick={() => setCursor(new Date(year, month + 1, 1))}>다음</button></div>
+    <div className="month-controls"><button onClick={() => setCursor(new Date(year, month - 1, 1))}>이전</button><button onClick={() => setCursor(new Date(year, month + 1, 1))}>다음</button></div>
     {error && <p className="error">{error}</p>}
     <div className="calendar-weekdays">{weekdays.map(day => <span key={day}>{day}</span>)}</div>
     <div className="calendar">
