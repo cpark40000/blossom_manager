@@ -1,0 +1,77 @@
+from datetime import date, datetime
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.models import EventStatus, EventType, MemberStatus, SystemRole
+
+
+class LoginRequest(BaseModel):
+    login_id: str
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    must_change_password: bool
+
+
+class MemberCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    nickname: str = Field(min_length=1, max_length=100)
+    joined_at: date
+    system_role: SystemRole = SystemRole.MEMBER
+    login_id: str = Field(min_length=3, max_length=100)
+    temporary_password: str = Field(min_length=8, max_length=128)
+
+
+class MemberUpdate(BaseModel):
+    name: str | None = None
+    nickname: str | None = None
+    status: MemberStatus | None = None
+    system_role: SystemRole | None = None
+    exclude_from_attendance_rate: bool | None = None
+    exclude_from_award: bool | None = None
+
+
+class MemberResponse(BaseModel):
+    id: str
+    name: str
+    nickname: str
+    system_role: SystemRole
+    status: MemberStatus
+    joined_at: date
+    exclude_from_attendance_rate: bool
+    exclude_from_award: bool
+
+    model_config = {"from_attributes": True}
+
+
+class EventCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    event_type: EventType
+    start_at: datetime
+    end_at: datetime
+    venue_id: str | None = None
+    venue_text: str | None = None
+    description: str | None = None
+    is_official_attendance: bool = False
+    lesson_enabled: bool = False
+
+    @model_validator(mode="after")
+    def validate_time_range(self):
+        if self.end_at <= self.start_at:
+            raise ValueError("end_at must be after start_at")
+        return self
+
+
+class EventUpdate(EventCreate):
+    status: EventStatus = EventStatus.SCHEDULED
+
+
+class EventResponse(EventCreate):
+    id: str
+    status: EventStatus
+    created_by: str
+
+    model_config = {"from_attributes": True}
