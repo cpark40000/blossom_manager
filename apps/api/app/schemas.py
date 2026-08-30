@@ -16,6 +16,10 @@ class TokenResponse(BaseModel):
     must_change_password: bool
 
 
+class SessionResponse(BaseModel):
+    member: "MemberResponse"
+
+
 class MemberCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     nickname: str = Field(min_length=1, max_length=100)
@@ -106,6 +110,7 @@ class AttendanceItem(BaseModel):
 
 class AttendanceBatch(BaseModel):
     records: list[AttendanceItem]
+    confirm: bool = True
 
 
 class DutyMembers(BaseModel):

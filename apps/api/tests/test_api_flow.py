@@ -1,0 +1,149 @@
+from datetime import date, datetime, timezone
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base
+from app.main import app, get_session
+from app.models import Account, AttendanceRecord, Member, SystemRole
+from app.security import hash_password
+
+
+def make_client() -> tuple[TestClient, Session]:
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session = Session(engine)
+
+    def override_session():
+        yield session
+
+    app.dependency_overrides[get_session] = override_session
+    return TestClient(app), session
+
+
+def add_account(
+    session: Session,
+    *,
+    name: str,
+    nickname: str,
+    login_id: str,
+    role: SystemRole,
+) -> Member:
+    member = Member(name=name, nickname=nickname, joined_at=date(2026, 8, 1), system_role=role)
+    session.add(member)
+    session.flush()
+    session.add(
+        Account(
+            member_id=member.id,
+            login_id=login_id,
+            password_hash=hash_password("password123"),
+            must_change_password=False,
+        )
+    )
+    session.commit()
+    return member
+
+
+def auth_headers(client: TestClient, login_id: str) -> dict[str, str]:
+    response = client.post("/auth/login", json={"login_id": login_id, "password": "password123"})
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def test_admin_can_complete_event_and_attendance_flow() -> None:
+    client, session = make_client()
+    try:
+        admin = add_account(
+            session,
+            name="관리자",
+            nickname="관리자",
+            login_id="admin",
+            role=SystemRole.ADMIN,
+        )
+        member = add_account(
+            session,
+            name="김멤버",
+            nickname="멤버",
+            login_id="member",
+            role=SystemRole.MEMBER,
+        )
+        headers = auth_headers(client, "admin")
+
+        me = client.get("/auth/me", headers=headers)
+        assert me.status_code == 200
+        assert me.json()["member"]["system_role"] == "ADMIN"
+
+        created = client.post(
+            "/events",
+            headers=headers,
+            json={
+                "title": "수요일 훈련",
+                "event_type": "TRAINING",
+                "start_at": "2026-09-02T20:00:00+09:00",
+                "end_at": "2026-09-02T22:00:00+09:00",
+                "venue_text": "블라썸 풋살장",
+                "is_official_attendance": True,
+                "lesson_enabled": True,
+            },
+        )
+        assert created.status_code == 201
+        event_id = created.json()["id"]
+
+        listed = client.get(
+            "/events?from_at=2026-09-01T00:00:00%2B09:00&to_at=2026-10-01T00:00:00%2B09:00",
+            headers=headers,
+        )
+        assert [event["id"] for event in listed.json()] == [event_id]
+
+        saved = client.put(
+            f"/events/{event_id}/attendance",
+            headers=headers,
+            json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
+        )
+        assert saved.status_code == 200
+        record = session.scalar(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id))
+        assert record is not None
+        assert record.confirmed_by == admin.id
+        assert record.confirmed_at is not None
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
+def test_member_cannot_confirm_attendance() -> None:
+    client, session = make_client()
+    try:
+        member = add_account(
+            session,
+            name="일반 회원",
+            nickname="일반",
+            login_id="member",
+            role=SystemRole.MEMBER,
+        )
+        headers = auth_headers(client, "member")
+        event = client.post(
+            "/events",
+            headers=headers,
+            json={
+                "title": "자율 훈련",
+                "event_type": "TRAINING",
+                "start_at": datetime(2026, 9, 3, 20, tzinfo=timezone.utc).isoformat(),
+                "end_at": datetime(2026, 9, 3, 22, tzinfo=timezone.utc).isoformat(),
+            },
+        ).json()
+
+        response = client.put(
+            f"/events/{event['id']}/attendance",
+            headers=headers,
+            json={"records": [{"member_id": member.id, "status": "PRESENT"}]},
+        )
+        assert response.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+        session.close()

@@ -1,10 +1,11 @@
 from collections.abc import Generator
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -12,11 +13,18 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import Account, AccountStatus, AttendanceRecord, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole, Venue
-from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, TokenResponse, VenueCreate, VenueResponse
+from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 
 app = FastAPI(title="Blossom Manager API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 bearer = HTTPBearer()
 
 
@@ -56,7 +64,14 @@ def login(payload: LoginRequest, session: Session = Depends(get_session)) -> Tok
     account = session.scalar(select(Account).where(Account.login_id == payload.login_id))
     if account is None or account.status != AccountStatus.ACTIVE or not verify_password(payload.password, account.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials")
+    account.last_login_at = datetime.now(timezone.utc)
+    session.commit()
     return TokenResponse(access_token=create_access_token(account.member_id), must_change_password=account.must_change_password)
+
+
+@app.get("/auth/me", response_model=SessionResponse)
+def get_session_member(member: Member = Depends(current_member)) -> SessionResponse:
+    return SessionResponse(member=MemberResponse.model_validate(member))
 
 
 @app.get("/members", response_model=list[MemberResponse])
@@ -174,10 +189,16 @@ def save_attendance(event_id: str, payload: AttendanceBatch, actor: Member = Dep
     for item in payload.records:
         record = session.scalar(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id, AttendanceRecord.member_id == item.member_id))
         if record is None:
-            record = AttendanceRecord(event_id=event_id, member_id=item.member_id, status=item.status, confirmed_by=actor.id)
+            record = AttendanceRecord(event_id=event_id, member_id=item.member_id, status=item.status)
             session.add(record)
         else:
-            record.status, record.confirmed_by = item.status, actor.id
+            record.status = item.status
+        if payload.confirm:
+            record.confirmed_by = actor.id
+            record.confirmed_at = datetime.now(timezone.utc)
+        else:
+            record.confirmed_by = None
+            record.confirmed_at = None
     session.commit()
     return {"saved": len(payload.records)}
 
