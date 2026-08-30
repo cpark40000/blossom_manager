@@ -54,3 +54,22 @@ Spond, TeamSnap, Heja, SportEasy 등의 스포츠 팀 관리 기능을 참고해
 ```
 
 이 구조를 유지하면 모델을 변경하거나 인식 정확도가 낮은 상황에서도 전체 시스템이 흔들리지 않는다.
+
+## 현재 구현 및 실행
+
+현재는 회원·권한·일정·수동 출석·당번 원천 데이터와 출석률/출석왕 계산 기반, 모바일 홈·캘린더 골격까지 구현되어 있다. 얼굴 인식과 사진 Storage 연동은 다음 단계다.
+
+```bash
+# API
+cd apps/api
+uv run --group dev pytest
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
+
+# Web
+cd apps/web
+npm install
+npm run dev
+```
+
+로컬 PostgreSQL은 `docker compose -f docker-compose.dev.yml up -d`로 실행할 수 있다. 실제 비밀값은 `.env`에만 넣고 커밋하지 않는다.
