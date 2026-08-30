@@ -79,6 +79,32 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         assert me.status_code == 200
         assert me.json()["member"]["system_role"] == "ADMIN"
 
+        duplicate_member = client.post(
+            "/members",
+            headers=headers,
+            json={
+                "name": "중복 회원", "nickname": "멤버", "joined_at": "2026-08-01",
+                "login_id": "another-member", "temporary_password": "password123",
+            },
+        )
+        assert duplicate_member.status_code == 409
+
+        captain = client.post(
+            f"/members/{member.id}/positions",
+            headers=headers,
+            json={"position": "CAPTAIN", "started_at": "2026-01-01"},
+        )
+        assert captain.status_code == 201
+        next_captain = client.post(
+            f"/members/{admin.id}/positions",
+            headers=headers,
+            json={"position": "CAPTAIN", "started_at": "2027-01-01"},
+        )
+        assert next_captain.status_code == 201
+        positions = client.get("/positions", headers=headers).json()
+        prior = next(item for item in positions if item["id"] == captain.json()["id"])
+        assert prior["ended_at"] == "2026-12-31"
+
         created = client.post(
             "/events",
             headers=headers,
@@ -131,6 +157,15 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         )
         assert assigned.status_code == 200
         member_headers = auth_headers(client, "member")
+        privileged_account = client.post(
+            "/members",
+            headers=member_headers,
+            json={
+                "name": "권한 상승", "nickname": "권한상승", "joined_at": "2026-08-01",
+                "system_role": "ADMIN", "login_id": "elevation", "temporary_password": "password123",
+            },
+        )
+        assert privileged_account.status_code == 403
         fulfilled = client.post(
             f"/events/{event_id}/duties/fulfillments",
             headers=member_headers,

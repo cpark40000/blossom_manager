@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models import AttendanceStatus, DutyType, EventStatus, EventType, MemberStatus, SystemRole
+from app.models import AttendanceStatus, DutyType, EventStatus, EventType, MemberStatus, Position, SystemRole
 
 
 class LoginRequest(BaseModel):
@@ -47,6 +47,30 @@ class MemberResponse(BaseModel):
     joined_at: date
     exclude_from_attendance_rate: bool
     exclude_from_award: bool
+
+    model_config = {"from_attributes": True}
+
+
+class PositionCreate(BaseModel):
+    position: Position
+    started_at: date
+    ended_at: date | None = None
+
+    @model_validator(mode="after")
+    def validate_period(self):
+        if self.ended_at is not None and self.ended_at < self.started_at:
+            raise ValueError("ended_at must be on or after started_at")
+        return self
+
+
+class PositionUpdate(BaseModel):
+    ended_at: date
+
+
+class PositionResponse(PositionCreate):
+    id: str
+    member_id: str
+    assigned_by: str
 
     model_config = {"from_attributes": True}
 

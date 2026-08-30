@@ -17,7 +17,7 @@ from app.database import SessionLocal
 from app.config import cors_origins, max_photo_bytes
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
-from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
@@ -109,18 +109,66 @@ def list_members(_: Member = Depends(current_member), session: Session = Depends
 
 
 @app.post("/members", response_model=MemberResponse, status_code=status.HTTP_201_CREATED)
-def create_member(payload: MemberCreate, _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> Member:
+def create_member(payload: MemberCreate, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> Member:
+    if payload.system_role != SystemRole.MEMBER and actor.system_role != SystemRole.ADMIN:
+        raise HTTPException(status_code=403, detail="only admins can create privileged accounts")
     member = Member(name=payload.name, nickname=payload.nickname, joined_at=payload.joined_at, system_role=payload.system_role)
-    session.add(member)
-    session.flush()
-    session.add(Account(member_id=member.id, login_id=payload.login_id, password_hash=hash_password(payload.temporary_password)))
     try:
+        session.add(member)
+        session.flush()
+        session.add(Account(member_id=member.id, login_id=payload.login_id, password_hash=hash_password(payload.temporary_password)))
         session.commit()
     except IntegrityError as error:
         session.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="nickname or login ID already exists") from error
     session.refresh(member)
     return member
+
+
+@app.get("/positions", response_model=list[PositionResponse])
+def list_positions(_: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[MemberPosition]:
+    return list(session.scalars(select(MemberPosition).order_by(MemberPosition.started_at.desc())))
+
+
+@app.post("/members/{member_id}/positions", response_model=PositionResponse, status_code=status.HTTP_201_CREATED)
+def assign_position(member_id: str, payload: PositionCreate, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> MemberPosition:
+    member = session.get(Member, member_id)
+    if member is None:
+        raise HTTPException(status_code=404, detail="member not found")
+    future_or_same = session.scalar(select(MemberPosition).where(
+        MemberPosition.position == payload.position,
+        MemberPosition.started_at >= payload.started_at,
+        or_(MemberPosition.ended_at.is_(None), MemberPosition.ended_at >= payload.started_at),
+    ))
+    if future_or_same is not None:
+        raise HTTPException(status_code=409, detail="position period overlaps an existing assignment")
+    prior_assignments = session.scalars(select(MemberPosition).where(
+        MemberPosition.position == payload.position,
+        MemberPosition.started_at < payload.started_at,
+        or_(MemberPosition.ended_at.is_(None), MemberPosition.ended_at >= payload.started_at),
+    ))
+    for prior in prior_assignments:
+        prior.ended_at = payload.started_at - timedelta(days=1)
+    assignment = MemberPosition(member_id=member_id, assigned_by=actor.id, **payload.model_dump())
+    session.add(assignment)
+    if member.system_role == SystemRole.MEMBER:
+        member.system_role = SystemRole.OPERATOR
+    session.commit()
+    session.refresh(assignment)
+    return assignment
+
+
+@app.patch("/positions/{position_id}", response_model=PositionResponse)
+def close_position(position_id: str, payload: PositionUpdate, _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> MemberPosition:
+    assignment = session.get(MemberPosition, position_id)
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="position not found")
+    if payload.ended_at < assignment.started_at:
+        raise HTTPException(status_code=422, detail="ended_at must be on or after started_at")
+    assignment.ended_at = payload.ended_at
+    session.commit()
+    session.refresh(assignment)
+    return assignment
 
 
 @app.patch("/members/{member_id}", response_model=MemberResponse)
