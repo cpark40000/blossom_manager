@@ -26,3 +26,17 @@ def test_member_joining_after_award_month_is_not_eligible() -> None:
     )
     assert scores[0].eligible is False
     assert scores[0].exclusion_reason == "NOT_JOINED"
+
+
+def test_recent_winner_is_excluded_during_cooldown() -> None:
+    scores = calculate_award_scores(
+        [AwardMember("winner", date(2026, 1, 1))],
+        [],
+        [],
+        date(2026, 8, 1),
+        date(2026, 8, 31),
+        {"winner"},
+        {},
+    )
+    assert scores[0].eligible is False
+    assert scores[0].exclusion_reason == "COOLDOWN"

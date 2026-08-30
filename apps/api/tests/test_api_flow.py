@@ -73,6 +73,13 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
             login_id="member",
             role=SystemRole.MEMBER,
         )
+        low_score_member = add_account(
+            session,
+            name="낮은 점수 회원",
+            nickname="낮은점수",
+            login_id="low-score",
+            role=SystemRole.MEMBER,
+        )
         headers = auth_headers(client, "admin")
 
         me = client.get("/auth/me", headers=headers)
@@ -142,10 +149,10 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         saved = client.put(
             f"/events/{event_id}/attendance",
             headers=headers,
-            json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
+            json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}, {"member_id": admin.id, "status": "PRESENT"}]},
         )
         assert saved.status_code == 200
-        record = session.scalar(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id))
+        record = session.scalar(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id, AttendanceRecord.member_id == member.id))
         assert record is not None
         assert record.confirmed_by == admin.id
         assert record.confirmed_at is not None
@@ -189,17 +196,21 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         invalid_decision = client.put(
             "/awards/attendance/2026/9",
             headers=headers,
-            json={"member_ids": [admin.id], "decision_reason": "낮은 순위 선택 시도"},
+            json={"member_ids": [low_score_member.id], "decision_reason": "낮은 순위 선택 시도"},
         )
         assert invalid_decision.status_code == 422
         decided = client.put(
             "/awards/attendance/2026/9",
             headers=headers,
-            json={"member_ids": [member.id], "decision_reason": "월간 출석 점수 1위"},
+            json={"member_ids": [member.id, admin.id], "decision_reason": "당월과 전달 점수가 모두 동점"},
         )
         assert decided.status_code == 200
         saved_award = client.get("/awards/attendance?year=2026&month=9", headers=headers).json()
-        assert saved_award["winners"][0]["member_id"] == member.id
+        assert {item["member_id"] for item in saved_award["winners"]} == {member.id, admin.id}
+        assert {item["award_type"] for item in saved_award["winners"]} == {"CO_WINNER"}
+        october = client.get("/awards/attendance?year=2026&month=10", headers=headers).json()
+        cooled_down = next(item for item in october["candidates"] if item["member_id"] == member.id)
+        assert cooled_down["exclusion_reason"] == "COOLDOWN"
 
         dashboard = client.get("/dashboard", headers=headers)
         assert dashboard.status_code == 200
