@@ -67,6 +67,11 @@ class DutyType(StrEnum):
     WATER = "WATER"
 
 
+class AwardType(StrEnum):
+    SINGLE = "SINGLE"
+    CO_WINNER = "CO_WINNER"
+
+
 def uuid_string() -> str:
     return str(uuid4())
 
@@ -182,3 +187,19 @@ class EventDutyFulfillment(Timestamped, Base):
     recorded_by: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
 
     __table_args__ = (UniqueConstraint("event_id", "duty_type", "member_id", name="uq_fulfillment_event_duty_member"),)
+
+
+class AttendanceAward(Timestamped, Base):
+    __tablename__ = "attendance_awards"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    award_month: Mapped[date] = mapped_column(Date, nullable=False)
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+    calculated_score: Mapped[str] = mapped_column(String(10), nullable=False)
+    previous_month_score: Mapped[str | None] = mapped_column(String(10))
+    award_type: Mapped[AwardType] = mapped_column(Enum(AwardType), nullable=False)
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str | None] = mapped_column(ForeignKey("members.id"))
+    policy_snapshot_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (UniqueConstraint("award_month", "member_id", name="uq_award_month_member"),)
