@@ -24,7 +24,6 @@ function NewEventForm() {
   const [title, setTitle] = useState("훈련");
   const [eventType, setEventType] = useState("TRAINING");
   const [startAt, setStartAt] = useState(`${eventDate}T19:00`);
-  const [endAt, setEndAt] = useState(`${eventDate}T21:00`);
   const [venue, setVenue] = useState<(typeof venues)[number]>("나노파크");
   const [customVenue, setCustomVenue] = useState("");
   const [description, setDescription] = useState("");
@@ -37,11 +36,12 @@ function NewEventForm() {
     event.preventDefault(); setSaving(true); setError("");
     try {
       const venueText = venue === "기타" ? customVenue.trim() : venue;
+      const startDate = new Date(startAt);
       const created = await apiFetch<Event>("/events", {
         method: "POST",
         body: JSON.stringify({
           title, event_type: eventType,
-          start_at: new Date(startAt).toISOString(), end_at: new Date(endAt).toISOString(),
+          start_at: startDate.toISOString(), end_at: new Date(startDate.getTime() + 2 * 60 * 60 * 1000).toISOString(),
           venue_text: venueText || null, description: description || null,
           is_official_attendance: official, lesson_enabled: lesson,
         }),
@@ -57,8 +57,7 @@ function NewEventForm() {
     <form className="card form" onSubmit={submit}>
       <label>일정명<input value={title} onChange={e => setTitle(e.target.value)} required /></label>
       <label>유형<select value={eventType} onChange={e => setEventType(e.target.value)}><option value="TRAINING">훈련</option><option value="LESSON">강습</option><option value="FRIENDLY_MATCH">친선 경기</option><option value="TOURNAMENT">대회</option><option value="ETC">기타</option></select></label>
-      <label>시작<input type="datetime-local" value={startAt} onChange={e => setStartAt(e.target.value)} required /></label>
-      <label>종료<input type="datetime-local" value={endAt} onChange={e => setEndAt(e.target.value)} required /></label>
+      <label>시작 일시<input type="datetime-local" value={startAt} onChange={e => setStartAt(e.target.value)} required /></label>
       <label>구장<select value={venue} onChange={e => setVenue(e.target.value as (typeof venues)[number])}>{venues.map(item => <option value={item} key={item}>{item}</option>)}</select></label>
       {venue === "기타" && <label>기타 구장<input value={customVenue} onChange={e => setCustomVenue(e.target.value)} placeholder="구장명 또는 주소를 입력해주세요" required /></label>}
       <label>설명<textarea value={description} onChange={e => setDescription(e.target.value)} /></label>

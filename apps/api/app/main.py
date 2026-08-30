@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.config import club_timezone, cors_origins, max_photo_bytes
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
+from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
 from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
@@ -114,6 +115,13 @@ def dashboard(_: Member = Depends(current_member), session: Session = Depends(ge
         "award_winner_count": award_winner_count,
         "upcoming_events": [EventResponse.model_validate(event).model_dump(mode="json") for event in upcoming],
     }
+
+
+@app.get("/calendar/special-days")
+def special_calendar_days(year: int, _: Member = Depends(current_member)) -> list[dict[str, str]]:
+    if not 1948 <= year <= 2100:
+        raise HTTPException(status_code=422, detail="year must be between 1948 and 2100")
+    return calendar_special_days(year)
 
 
 @app.post("/auth/login", response_model=TokenResponse)
