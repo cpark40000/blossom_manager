@@ -57,13 +57,14 @@ Spond, TeamSnap, Heja, SportEasy 등의 스포츠 팀 관리 기능을 참고해
 
 ## 현재 구현 및 실행
 
-현재는 회원·권한·일정·수동 출석·당번 원천 데이터와 출석률/출석왕 계산 기반, 모바일 홈·캘린더 골격까지 구현되어 있다. 얼굴 인식과 사진 Storage 연동은 다음 단계다.
+현재는 관리자 로그인, 일정 생성·조회, 모바일 캘린더 반영, 일정 상세, 사진 업로드, 수동 출석 확정까지 실제 API로 연결되어 있다. 당번·통계·출석왕·관리자 대시보드의 화면 연결은 다음 단계다. 얼굴 인식은 운영용 사진 Storage 전환 이후에 진행한다.
 
 ```bash
 # API
 cd apps/api
 uv run --group dev pytest
 uv run alembic upgrade head
+uv run python -m app.bootstrap --name "관리자 이름" --nickname "관리자" --login-id admin --password "8자 이상 비밀번호"
 uv run uvicorn app.main:app --reload
 
 # Web
@@ -71,5 +72,7 @@ cd apps/web
 npm install
 npm run dev
 ```
+
+브라우저에서 `http://localhost:3000/login`에 접속해 위에서 만든 관리자 계정으로 로그인한다. API 문서는 `http://127.0.0.1:8000/docs`에서 확인할 수 있다. API 주소를 바꿀 때는 Web 실행 환경에 `NEXT_PUBLIC_API_URL`을 설정한다.
 
 로컬 PostgreSQL은 `docker compose -f docker-compose.dev.yml up -d`로 실행할 수 있다. 실제 비밀값은 `.env`에만 넣고 커밋하지 않는다.
