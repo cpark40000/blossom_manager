@@ -146,6 +146,11 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         assert decided.status_code == 200
         saved_award = client.get("/awards/attendance?year=2026&month=9", headers=headers).json()
         assert saved_award["winners"][0]["member_id"] == member.id
+
+        dashboard = client.get("/dashboard", headers=headers)
+        assert dashboard.status_code == 200
+        assert "attendance_unconfirmed" in dashboard.json()
+        assert "upcoming_events" in dashboard.json()
     finally:
         app.dependency_overrides.clear()
         session.close()

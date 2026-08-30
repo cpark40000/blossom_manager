@@ -62,6 +62,28 @@ def require_roles(*roles: SystemRole):
     return dependency
 
 
+@app.get("/dashboard")
+def dashboard(_: Member = Depends(current_member), session: Session = Depends(get_session)) -> dict[str, object]:
+    now = datetime.now(timezone.utc)
+    events = list(session.scalars(select(Event).order_by(Event.start_at)))
+    confirmed_event_ids = set(session.scalars(select(AttendanceRecord.event_id).where(AttendanceRecord.confirmed_at.is_not(None))))
+    assignments = list(session.scalars(select(EventDutyAssignment)))
+    assignment_keys = {(item.event_id, item.duty_type) for item in assignments}
+    upcoming = [event for event in events if event.status.value == "SCHEDULED" and event.start_at.replace(tzinfo=event.start_at.tzinfo or timezone.utc) >= now][:5]
+    unconfirmed = [event for event in events if event.is_official_attendance and event.status.value != "CANCELLED" and event.start_at.replace(tzinfo=event.start_at.tzinfo or timezone.utc) < now and event.id not in confirmed_event_ids]
+    duty_unassigned = sum((event.id, duty) not in assignment_keys for event in upcoming for duty in DutyType)
+    photo_count = session.query(EventPhoto).count()
+    current_month = date(now.year, now.month, 1)
+    award_winner_count = session.query(AttendanceAward).filter_by(award_month=current_month).count()
+    return {
+        "attendance_unconfirmed": len(unconfirmed),
+        "duty_unassigned": duty_unassigned,
+        "photo_count": photo_count,
+        "award_winner_count": award_winner_count,
+        "upcoming_events": [EventResponse.model_validate(event).model_dump(mode="json") for event in upcoming],
+    }
+
+
 @app.post("/auth/login", response_model=TokenResponse)
 def login(payload: LoginRequest, session: Session = Depends(get_session)) -> TokenResponse:
     account = session.scalar(select(Account).where(Account.login_id == payload.login_id))

@@ -79,3 +79,6 @@ nav .active{color:#e11d48;font-weight:700}
 .award-decision textarea{min-height:65px;border:1px solid #cbd5e1;border-radius:9px;padding:10px}
 .award-decision button{border:0;border-radius:9px;background:#e11d48;color:#fff;padding:11px;font-weight:700}
 .winner{background:#fff1f2;border-radius:10px;padding:12px;color:#be123c;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.grid a{background:#fff;border-radius:14px;padding:13px 10px;color:#64748b;text-decoration:none;font-size:11px;box-shadow:0 2px 10px #0f172a0d}
+.grid strong{display:block;color:#111827;font-size:19px;margin-top:7px}
