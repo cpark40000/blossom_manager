@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ChangeEvent, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ApiError, apiFetch, Event, formatEventDate, Member } from "../../lib/api";
+import DutyManager from "./DutyManager";
 
 type Photo = { id: string; storage_key: string; created_at: string };
 
@@ -13,6 +14,7 @@ export default function EventDetailPage() {
   const [event, setEvent] = useState<Event | null>(null);
   const [me, setMe] = useState<Member | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -20,8 +22,9 @@ export default function EventDetailPage() {
       apiFetch<Event>(`/events/${id}`),
       apiFetch<{ member: Member }>("/auth/me"),
       apiFetch<Photo[]>(`/events/${id}/photos`),
-    ]).then(([loadedEvent, session, loadedPhotos]) => {
-      setEvent(loadedEvent); setMe(session.member); setPhotos(loadedPhotos);
+      apiFetch<Member[]>("/members"),
+    ]).then(([loadedEvent, session, loadedPhotos, loadedMembers]) => {
+      setEvent(loadedEvent); setMe(session.member); setPhotos(loadedPhotos); setMembers(loadedMembers.filter(member => member.status === "ACTIVE"));
     }).catch(reason => {
       if (reason instanceof ApiError && reason.status === 401) router.replace("/login");
       else setMessage("일정 정보를 불러오지 못했습니다.");
@@ -52,6 +55,7 @@ export default function EventDetailPage() {
     </section>
     <section><h2>출석</h2>{canConfirm ? <Link className="button" href={`/events/${id}/attendance`}>수동 출석 입력·확정</Link> : <p className="muted">출석 확정은 관리자와 운영진만 가능합니다.</p>}</section>
     <section><h2>사진</h2><label className="upload-button">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p></section>
+    {me && <DutyManager eventId={id} members={members} role={me.system_role} />}
     {message && <p className="notice">{message}</p>}
     <Link className="secondary-button" href="/calendar">캘린더로</Link>
   </main>;

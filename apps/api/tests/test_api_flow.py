@@ -111,6 +111,28 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         assert record is not None
         assert record.confirmed_by == admin.id
         assert record.confirmed_at is not None
+
+        assigned = client.put(
+            f"/events/{event_id}/duties/VEST/assignments",
+            headers=headers,
+            json={"member_ids": [member.id]},
+        )
+        assert assigned.status_code == 200
+        member_headers = auth_headers(client, "member")
+        fulfilled = client.post(
+            f"/events/{event_id}/duties/fulfillments",
+            headers=member_headers,
+            json={"member_id": member.id, "duty_type": "WATER"},
+        )
+        assert fulfilled.status_code == 201
+        overview = client.get(f"/events/{event_id}/duties", headers=headers).json()
+        assert len(overview["assignments"]) == 1
+        assert len(overview["fulfillments"]) == 1
+        stats = client.get("/statistics/duties", headers=headers).json()
+        member_stats = next(item for item in stats if item["member_id"] == member.id)
+        assert member_stats["assigned"]["VEST"] == 1
+        assert member_stats["fulfilled"]["WATER"] == 1
+        assert member_stats["substituted"]["WATER"] == 1
     finally:
         app.dependency_overrides.clear()
         session.close()

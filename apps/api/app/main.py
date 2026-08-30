@@ -12,8 +12,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import Account, AccountStatus, AttendanceRecord, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole, Venue
-from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.models import Account, AccountStatus, AttendanceRecord, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole, Venue
+from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 
@@ -214,18 +214,35 @@ def save_attendance(event_id: str, payload: AttendanceBatch, actor: Member = Dep
     return {"saved": len(payload.records)}
 
 
+@app.get("/events/{event_id}/duties", response_model=DutyOverview)
+def get_event_duties(event_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> DutyOverview:
+    if session.get(Event, event_id) is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    assignments = list(session.scalars(select(EventDutyAssignment).where(EventDutyAssignment.event_id == event_id)))
+    fulfillments = list(session.scalars(select(EventDutyFulfillment).where(EventDutyFulfillment.event_id == event_id)))
+    return DutyOverview(assignments=assignments, fulfillments=fulfillments)
+
+
 @app.put("/events/{event_id}/duties/{duty_type}/assignments")
-def set_duty_assignments(event_id: str, duty_type: str, payload: DutyMembers, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
-    from app.models import DutyType
-    parsed = DutyType(duty_type)
-    session.query(EventDutyAssignment).filter_by(event_id=event_id, duty_type=parsed).delete()
-    session.add_all(EventDutyAssignment(event_id=event_id, duty_type=parsed, member_id=member_id, assigned_by=actor.id) for member_id in set(payload.member_ids))
+def set_duty_assignments(event_id: str, duty_type: DutyType, payload: DutyMembers, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
+    if session.get(Event, event_id) is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    member_ids = set(payload.member_ids)
+    existing_member_ids = set(session.scalars(select(Member.id).where(Member.id.in_(member_ids)))) if member_ids else set()
+    if existing_member_ids != member_ids:
+        raise HTTPException(status_code=404, detail="one or more members not found")
+    session.query(EventDutyAssignment).filter_by(event_id=event_id, duty_type=duty_type).delete()
+    session.add_all(EventDutyAssignment(event_id=event_id, duty_type=duty_type, member_id=member_id, assigned_by=actor.id) for member_id in member_ids)
     session.commit()
-    return {"assigned": len(set(payload.member_ids))}
+    return {"assigned": len(member_ids)}
 
 
 @app.post("/events/{event_id}/duties/fulfillments", status_code=status.HTTP_201_CREATED)
-def add_duty_fulfillment(event_id: str, payload: DutyFulfillmentCreate, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> dict[str, str]:
+def add_duty_fulfillment(event_id: str, payload: DutyFulfillmentCreate, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> DutyFulfillmentResponse:
+    if session.get(Event, event_id) is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    if session.get(Member, payload.member_id) is None:
+        raise HTTPException(status_code=404, detail="member not found")
     fulfillment = EventDutyFulfillment(event_id=event_id, duty_type=payload.duty_type, member_id=payload.member_id, recorded_by=actor.id)
     session.add(fulfillment)
     try:
@@ -233,7 +250,19 @@ def add_duty_fulfillment(event_id: str, payload: DutyFulfillmentCreate, actor: M
     except IntegrityError as error:
         session.rollback()
         raise HTTPException(status_code=409, detail="fulfillment already recorded") from error
-    return {"id": fulfillment.id}
+    session.refresh(fulfillment)
+    return DutyFulfillmentResponse.model_validate(fulfillment)
+
+
+@app.delete("/events/{event_id}/duties/fulfillments/{fulfillment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_duty_fulfillment(event_id: str, fulfillment_id: str, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> None:
+    fulfillment = session.get(EventDutyFulfillment, fulfillment_id)
+    if fulfillment is None or fulfillment.event_id != event_id:
+        raise HTTPException(status_code=404, detail="fulfillment not found")
+    if fulfillment.recorded_by != actor.id and actor.system_role not in (SystemRole.ADMIN, SystemRole.OPERATOR):
+        raise HTTPException(status_code=403, detail="cannot remove another member's record")
+    session.delete(fulfillment)
+    session.commit()
 
 
 @app.post("/events/{event_id}/photos", status_code=status.HTTP_201_CREATED)
@@ -272,4 +301,27 @@ def attendance_statistics(year: int, month: int, _: Member = Depends(current_mem
         member_records = {record.event_id: record.status for record in records if record.member_id == member.id}
         rate = calculate_attendance_rate(member.joined_at, member.exclude_from_attendance_rate, [(event.id, event.start_at.date(), event.is_official_attendance, event.status) for event in events], member_records)
         result.append({"member_id": member.id, "eligible_events": rate.eligible_events, "attended_events": rate.attended_events, "attendance_rate": rate.rate})
+    return result
+
+
+@app.get("/statistics/duties")
+def duty_statistics(from_at: datetime | None = None, to_at: datetime | None = None, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[dict[str, object]]:
+    event_statement = select(Event.id)
+    if from_at:
+        event_statement = event_statement.where(Event.start_at >= from_at)
+    if to_at:
+        event_statement = event_statement.where(Event.start_at < to_at)
+    event_ids = set(session.scalars(event_statement))
+    assignments = list(session.scalars(select(EventDutyAssignment).where(EventDutyAssignment.event_id.in_(event_ids)))) if event_ids else []
+    fulfillments = list(session.scalars(select(EventDutyFulfillment).where(EventDutyFulfillment.event_id.in_(event_ids)))) if event_ids else []
+    assigned_keys = {(item.event_id, item.duty_type, item.member_id) for item in assignments}
+    result = []
+    for member in session.scalars(select(Member).order_by(Member.nickname)):
+        result.append({
+            "member_id": member.id,
+            "nickname": member.nickname,
+            "assigned": {duty.value: sum(item.member_id == member.id and item.duty_type == duty for item in assignments) for duty in DutyType},
+            "fulfilled": {duty.value: sum(item.member_id == member.id and item.duty_type == duty for item in fulfillments) for duty in DutyType},
+            "substituted": {duty.value: sum(item.member_id == member.id and item.duty_type == duty and (item.event_id, duty, member.id) not in assigned_keys for item in fulfillments) for duty in DutyType},
+        })
     return result

@@ -130,3 +130,26 @@ class DutyMembers(BaseModel):
 class DutyFulfillmentCreate(BaseModel):
     duty_type: DutyType
     member_id: str
+
+
+class DutyAssignmentResponse(BaseModel):
+    id: str
+    duty_type: DutyType
+    member_id: str
+    assigned_by: str
+
+    model_config = {"from_attributes": True}
+
+
+class DutyFulfillmentResponse(BaseModel):
+    id: str
+    duty_type: DutyType
+    member_id: str
+    recorded_by: str
+
+    model_config = {"from_attributes": True}
+
+
+class DutyOverview(BaseModel):
+    assignments: list[DutyAssignmentResponse]
+    fulfillments: list[DutyFulfillmentResponse]

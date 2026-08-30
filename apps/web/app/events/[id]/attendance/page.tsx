@@ -35,12 +35,12 @@ export default function ManualAttendancePage() {
 
   const visible = useMemo(() => members.filter(member => `${member.name} ${member.nickname}`.toLowerCase().includes(search.toLowerCase())), [members, search]);
 
-  async function save() {
+  async function save(confirm: boolean) {
     setSaving(true); setMessage("");
     try {
       const records = members.map(member => ({ member_id: member.id, status: selected[member.id] ?? "UNKNOWN" }));
-      await apiFetch(`/events/${id}/attendance`, { method: "PUT", body: JSON.stringify({ confirm: true, records }) });
-      setMessage(`${records.length}명의 공식 출석을 확정했습니다.`);
+      await apiFetch(`/events/${id}/attendance`, { method: "PUT", body: JSON.stringify({ confirm, records }) });
+      setMessage(confirm ? `${records.length}명의 공식 출석을 확정했습니다.` : "출석 상태를 임시 저장했습니다. 통계에는 확정 후 반영됩니다.");
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : "출석을 저장하지 못했습니다."); }
     finally { setSaving(false); }
   }
@@ -55,7 +55,7 @@ export default function ManualAttendancePage() {
       <div className="status-buttons">{statuses.map(([value, label]) => <button className={selected[member.id] === value ? "selected" : ""} onClick={() => setSelected(current => ({ ...current, [member.id]: value }))} key={value}>{label}</button>)}</div>
     </section>)}</div>
     {message && <p className="notice">{message}</p>}
-    <button className="full-button" onClick={save} disabled={saving || members.length === 0}>{saving ? "확정 중…" : "공식 출석 확정"}</button>
+    <div className="action-row"><button className="secondary-action" onClick={() => save(false)} disabled={saving || members.length === 0}>임시 저장</button><button className="full-button" onClick={() => save(true)} disabled={saving || members.length === 0}>{saving ? "저장 중…" : "공식 출석 확정"}</button></div>
     <Link className="secondary-button" href={`/events/${id}`}>일정 상세로</Link>
   </main>;
 }
