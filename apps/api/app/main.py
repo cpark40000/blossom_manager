@@ -1,5 +1,7 @@
 from collections.abc import Generator
-from datetime import datetime, timezone
+from calendar import monthrange
+from datetime import date, datetime, timedelta, timezone
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -7,13 +9,14 @@ import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import Account, AccountStatus, AttendanceRecord, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole, Venue
-from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
+from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 
@@ -295,7 +298,7 @@ def attendance_statistics(year: int, month: int, _: Member = Depends(current_mem
     start = datetime(year, month, 1, tzinfo=timezone.utc)
     end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=timezone.utc)
     events = list(session.scalars(select(Event).where(Event.start_at >= start, Event.start_at < end)))
-    records = list(session.scalars(select(AttendanceRecord)))
+    records = list(session.scalars(select(AttendanceRecord).where(AttendanceRecord.confirmed_at.is_not(None))))
     result = []
     for member in session.scalars(select(Member)):
         member_records = {record.event_id: record.status for record in records if record.member_id == member.id}
@@ -325,3 +328,111 @@ def duty_statistics(from_at: datetime | None = None, to_at: datetime | None = No
             "substituted": {duty.value: sum(item.member_id == member.id and item.duty_type == duty and (item.event_id, duty, member.id) not in assigned_keys for item in fulfillments) for duty in DutyType},
         })
     return result
+
+
+def month_bounds(year: int, month: int) -> tuple[date, date]:
+    if not 1 <= month <= 12:
+        raise HTTPException(status_code=422, detail="month must be between 1 and 12")
+    return date(year, month, 1), date(year, month, monthrange(year, month)[1])
+
+
+def previous_month_start(value: date) -> date:
+    return (value - timedelta(days=1)).replace(day=1)
+
+
+def build_award_ranking(year: int, month: int, session: Session) -> tuple[list[dict[str, object]], set[str]]:
+    period_start, period_end = month_bounds(year, month)
+    previous_start = previous_month_start(period_start)
+    previous_end = period_start - timedelta(days=1)
+    lookback_start = period_start
+    for _ in range(3):
+        lookback_start = previous_month_start(lookback_start)
+
+    members = list(session.scalars(select(Member)))
+    positions = list(session.scalars(select(MemberPosition).where(
+        MemberPosition.started_at <= period_end,
+        or_(MemberPosition.ended_at.is_(None), MemberPosition.ended_at >= period_start),
+    )))
+    excluded_position_ids = {item.member_id for item in positions if item.position in (Position.DIRECTOR, Position.COACH)}
+    prior_winner_ids = set(session.scalars(select(AttendanceAward.member_id).where(
+        AttendanceAward.award_month >= lookback_start,
+        AttendanceAward.award_month < period_start,
+    )))
+    event_start = datetime.combine(previous_start, datetime.min.time(), tzinfo=timezone.utc)
+    event_end = datetime.combine(period_end + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+    events = list(session.scalars(select(Event).where(Event.start_at >= event_start, Event.start_at < event_end)))
+    event_ids = [event.id for event in events]
+    records = list(session.scalars(select(AttendanceRecord).where(
+        AttendanceRecord.event_id.in_(event_ids),
+        AttendanceRecord.confirmed_at.is_not(None),
+    ))) if event_ids else []
+    award_members = [AwardMember(
+        member.id,
+        member.joined_at,
+        active=member.status == MemberStatus.ACTIVE,
+        excluded=member.exclude_from_award,
+        is_director_or_coach=member.id in excluded_position_ids,
+    ) for member in members]
+    award_events = [AwardEvent(event.id, event.start_at.date(), event.is_official_attendance, event.lesson_enabled, event.status) for event in events]
+    award_records = [AwardAttendance(record.member_id, record.event_id, record.status) for record in records]
+    previous_scores = {
+        score.member_id: score.score for score in calculate_award_scores(
+            award_members, award_events, award_records, previous_start, previous_end, set(), {}
+        )
+    }
+    scores = calculate_award_scores(
+        award_members, award_events, award_records, period_start, period_end, prior_winner_ids, previous_scores
+    )
+    member_by_id = {member.id: member for member in members}
+    ranking = rank_award_candidates(scores)
+    ranked_ids = {item.member_id for item in ranking}
+    ordered = ranking + [item for item in scores if item.member_id not in ranked_ids]
+    return [{
+        "member_id": item.member_id,
+        "nickname": member_by_id[item.member_id].nickname,
+        "score": item.score,
+        "previous_month_score": item.previous_month_score,
+        "eligible": item.eligible,
+        "exclusion_reason": item.exclusion_reason,
+        "rank": index + 1 if item.eligible else None,
+    } for index, item in enumerate(ordered)], prior_winner_ids
+
+
+@app.get("/awards/attendance")
+def attendance_award_ranking(year: int, month: int, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> dict[str, object]:
+    ranking, _ = build_award_ranking(year, month, session)
+    award_month, _ = month_bounds(year, month)
+    winners = list(session.scalars(select(AttendanceAward).where(AttendanceAward.award_month == award_month)))
+    return {
+        "year": year,
+        "month": month,
+        "candidates": ranking,
+        "winners": [{"member_id": item.member_id, "score": float(item.calculated_score), "award_type": item.award_type.value, "decision_reason": item.decision_reason} for item in winners],
+    }
+
+
+@app.put("/awards/attendance/{year}/{month}")
+def decide_attendance_award(year: int, month: int, payload: AwardDecision, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
+    ranking, _ = build_award_ranking(year, month, session)
+    eligible = {item["member_id"]: item for item in ranking if item["eligible"]}
+    winner_ids = set(payload.member_ids)
+    if not winner_ids.issubset(eligible):
+        raise HTTPException(status_code=422, detail="only eligible candidates can win")
+    award_month, _ = month_bounds(year, month)
+    session.query(AttendanceAward).filter_by(award_month=award_month).delete()
+    award_type = AwardType.CO_WINNER if len(winner_ids) > 1 else AwardType.SINGLE
+    policy = json.dumps({"present_score": 1.0, "lesson_bonus": 0.5, "cooldown_months": 3, "tie_breaker": "previous_month_score"}, ensure_ascii=False)
+    for member_id in winner_ids:
+        candidate = eligible[member_id]
+        session.add(AttendanceAward(
+            award_month=award_month,
+            member_id=member_id,
+            calculated_score=str(candidate["score"]),
+            previous_month_score=str(candidate["previous_month_score"]),
+            award_type=award_type,
+            decision_reason=payload.decision_reason,
+            decided_by=actor.id,
+            policy_snapshot_json=policy,
+        ))
+    session.commit()
+    return {"saved": len(winner_ids)}

@@ -133,6 +133,19 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         assert member_stats["assigned"]["VEST"] == 1
         assert member_stats["fulfilled"]["WATER"] == 1
         assert member_stats["substituted"]["WATER"] == 1
+
+        award = client.get("/awards/attendance?year=2026&month=9", headers=headers)
+        assert award.status_code == 200
+        candidate = next(item for item in award.json()["candidates"] if item["member_id"] == member.id)
+        assert candidate["score"] == 1.5
+        decided = client.put(
+            "/awards/attendance/2026/9",
+            headers=headers,
+            json={"member_ids": [member.id], "decision_reason": "월간 출석 점수 1위"},
+        )
+        assert decided.status_code == 200
+        saved_award = client.get("/awards/attendance?year=2026&month=9", headers=headers).json()
+        assert saved_award["winners"][0]["member_id"] == member.id
     finally:
         app.dependency_overrides.clear()
         session.close()

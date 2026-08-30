@@ -1,0 +1,70 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import BottomNav from "../components/BottomNav";
+import { ApiError, apiFetch, Member } from "../lib/api";
+
+type AttendanceStat = { member_id: string; eligible_events: number; attended_events: number; attendance_rate: number };
+type DutyStat = { member_id: string; nickname: string; assigned: Record<string, number>; fulfilled: Record<string, number>; substituted: Record<string, number> };
+type Candidate = { member_id: string; nickname: string; score: number; previous_month_score: number; eligible: boolean; exclusion_reason: string | null; rank: number | null };
+type AwardData = { candidates: Candidate[]; winners: { member_id: string; score: number; award_type: string; decision_reason: string | null }[] };
+const reasonLabel: Record<string, string> = { INACTIVE: "비활동", NOT_JOINED: "가입 전", EXCLUDED_POSITION: "감독·코치/제외", COOLDOWN: "최근 3개월 수상" };
+
+export default function StatisticsPage() {
+  const router = useRouter();
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [members, setMembers] = useState<Member[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceStat[]>([]);
+  const [duties, setDuties] = useState<DutyStat[]>([]);
+  const [award, setAward] = useState<AwardData>({ candidates: [], winners: [] });
+  const [role, setRole] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [reason, setReason] = useState("");
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [year, monthNumber] = month.split("-").map(Number);
+
+  async function load() {
+    setLoading(true); setMessage("");
+    const from = new Date(year, monthNumber - 1, 1).toISOString();
+    const to = new Date(year, monthNumber, 1).toISOString();
+    try {
+      const [loadedMembers, loadedAttendance, loadedDuties, loadedAward, session] = await Promise.all([
+        apiFetch<Member[]>("/members"),
+        apiFetch<AttendanceStat[]>(`/statistics/attendance?year=${year}&month=${monthNumber}`),
+        apiFetch<DutyStat[]>(`/statistics/duties?from_at=${encodeURIComponent(from)}&to_at=${encodeURIComponent(to)}`),
+        apiFetch<AwardData>(`/awards/attendance?year=${year}&month=${monthNumber}`),
+        apiFetch<{ member: Member }>("/auth/me"),
+      ]);
+      setMembers(loadedMembers); setAttendance(loadedAttendance); setDuties(loadedDuties); setAward(loadedAward); setRole(session.member.system_role);
+      setSelected(loadedAward.winners.map(winner => winner.member_id));
+      setReason(loadedAward.winners[0]?.decision_reason ?? "");
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) router.replace("/login");
+      else setMessage(cause instanceof Error ? cause.message : "통계를 불러오지 못했습니다.");
+    } finally { setLoading(false); }
+  }
+  useEffect(() => { load(); }, [month]);
+
+  const nickname = useMemo(() => Object.fromEntries(members.map(member => [member.id, member.nickname])), [members]);
+  const canDecide = role === "ADMIN" || role === "OPERATOR";
+
+  async function decide() {
+    if (!selected.length) { setMessage("수상자를 한 명 이상 선택해주세요."); return; }
+    try {
+      await apiFetch(`/awards/attendance/${year}/${monthNumber}`, { method: "PUT", body: JSON.stringify({ member_ids: selected, decision_reason: reason || null }) });
+      setMessage(selected.length > 1 ? "공동 출석왕을 저장했습니다." : "출석왕을 저장했습니다."); await load();
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "수상 결과를 저장하지 못했습니다."); }
+  }
+
+  return <main><header className="page-heading"><div><p>운영 통계</p><h1>통계·출석왕</h1></div><input className="month-input" type="month" value={month} onChange={event => setMonth(event.target.value)} /></header>
+    {loading && <p className="muted">집계 중…</p>}{message && <p className="notice">{message}</p>}
+    <section><h2>월간 출석률</h2><div className="stats-list">{attendance.map(item => <div key={item.member_id}><b>{nickname[item.member_id] ?? "회원"}</b><span>{item.attended_events}/{item.eligible_events}회</span><strong>{Math.round(item.attendance_rate * 100)}%</strong></div>)}</div></section>
+    <section><h2>당번 통계</h2><div className="stats-list">{duties.map(item => <div className="duty-stat" key={item.member_id}><b>{item.nickname}</b><span>조끼 배정 {item.assigned.VEST} · 수행 {item.fulfilled.VEST} · 대타 {item.substituted.VEST}</span><span>물 배정 {item.assigned.WATER} · 수행 {item.fulfilled.WATER} · 대타 {item.substituted.WATER}</span></div>)}</div></section>
+    <section><h2>출석왕 후보</h2><p className="muted">동점은 전달 점수가 높은 순이며, 계속 동점이면 운영진이 공동 수상을 선택할 수 있습니다.</p><div className="candidate-list">{award.candidates.map(item => <label className={!item.eligible ? "excluded" : ""} key={item.member_id}><input type="checkbox" disabled={!canDecide || !item.eligible} checked={selected.includes(item.member_id)} onChange={event => setSelected(current => event.target.checked ? [...current, item.member_id] : current.filter(id => id !== item.member_id))} /><b>{item.rank ? `${item.rank}위 ` : ""}{item.nickname}</b><span>이번 달 {item.score}점 · 전달 {item.previous_month_score}점</span>{item.exclusion_reason && <small>{reasonLabel[item.exclusion_reason] ?? item.exclusion_reason}</small>}</label>)}</div>
+      {canDecide && <div className="award-decision"><textarea placeholder="동점 또는 공동 수상 결정 사유" value={reason} onChange={event => setReason(event.target.value)} /><button onClick={decide}>수상 결과 저장</button></div>}
+      {award.winners.length > 0 && <p className="winner">현재 수상자: {award.winners.map(item => nickname[item.member_id] ?? "회원").join(", ")}</p>}
+    </section><BottomNav />
+  </main>;
+}

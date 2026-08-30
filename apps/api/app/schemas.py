@@ -153,3 +153,8 @@ class DutyFulfillmentResponse(BaseModel):
 class DutyOverview(BaseModel):
     assignments: list[DutyAssignmentResponse]
     fulfillments: list[DutyFulfillmentResponse]
+
+
+class AwardDecision(BaseModel):
+    member_ids: list[str] = Field(min_length=1)
+    decision_reason: str | None = Field(default=None, max_length=1000)

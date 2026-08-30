@@ -47,6 +47,8 @@ def calculate_award_scores(members: list[AwardMember], events: list[AwardEvent],
         reason = None
         if not member.active:
             reason = "INACTIVE"
+        elif member.joined_at > period_end:
+            reason = "NOT_JOINED"
         elif member.excluded or member.is_director_or_coach:
             reason = "EXCLUDED_POSITION"
         elif member.id in prior_winner_ids:
