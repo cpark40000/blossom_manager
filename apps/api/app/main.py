@@ -9,8 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import Account, AccountStatus, Event, Member, SystemRole
-from app.schemas import EventCreate, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, TokenResponse
+from app.models import Account, AccountStatus, AttendanceRecord, Event, EventDutyAssignment, EventDutyFulfillment, Member, SystemRole
+from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, TokenResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 
 app = FastAPI(title="Blossom Manager API", version="0.1.0")
@@ -121,3 +121,45 @@ def update_event(event_id: str, payload: EventUpdate, actor: Member = Depends(cu
     session.commit()
     session.refresh(event)
     return event
+
+
+@app.get("/events/{event_id}/attendance")
+def get_attendance(event_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[AttendanceRecord]:
+    return list(session.scalars(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id)))
+
+
+@app.put("/events/{event_id}/attendance")
+def save_attendance(event_id: str, payload: AttendanceBatch, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
+    if session.get(Event, event_id) is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    for item in payload.records:
+        record = session.scalar(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id, AttendanceRecord.member_id == item.member_id))
+        if record is None:
+            record = AttendanceRecord(event_id=event_id, member_id=item.member_id, status=item.status, confirmed_by=actor.id)
+            session.add(record)
+        else:
+            record.status, record.confirmed_by = item.status, actor.id
+    session.commit()
+    return {"saved": len(payload.records)}
+
+
+@app.put("/events/{event_id}/duties/{duty_type}/assignments")
+def set_duty_assignments(event_id: str, duty_type: str, payload: DutyMembers, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
+    from app.models import DutyType
+    parsed = DutyType(duty_type)
+    session.query(EventDutyAssignment).filter_by(event_id=event_id, duty_type=parsed).delete()
+    session.add_all(EventDutyAssignment(event_id=event_id, duty_type=parsed, member_id=member_id, assigned_by=actor.id) for member_id in set(payload.member_ids))
+    session.commit()
+    return {"assigned": len(set(payload.member_ids))}
+
+
+@app.post("/events/{event_id}/duties/fulfillments", status_code=status.HTTP_201_CREATED)
+def add_duty_fulfillment(event_id: str, payload: DutyFulfillmentCreate, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> dict[str, str]:
+    fulfillment = EventDutyFulfillment(event_id=event_id, duty_type=payload.duty_type, member_id=payload.member_id, recorded_by=actor.id)
+    session.add(fulfillment)
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="fulfillment already recorded") from error
+    return {"id": fulfillment.id}

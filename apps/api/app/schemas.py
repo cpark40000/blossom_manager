@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models import EventStatus, EventType, MemberStatus, SystemRole
+from app.models import AttendanceStatus, DutyType, EventStatus, EventType, MemberStatus, SystemRole
 
 
 class LoginRequest(BaseModel):
@@ -75,3 +75,21 @@ class EventResponse(EventCreate):
     created_by: str
 
     model_config = {"from_attributes": True}
+
+
+class AttendanceItem(BaseModel):
+    member_id: str
+    status: AttendanceStatus
+
+
+class AttendanceBatch(BaseModel):
+    records: list[AttendanceItem]
+
+
+class DutyMembers(BaseModel):
+    member_ids: list[str]
+
+
+class DutyFulfillmentCreate(BaseModel):
+    duty_type: DutyType
+    member_id: str
