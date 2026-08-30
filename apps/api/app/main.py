@@ -9,8 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import Account, AccountStatus, AttendanceRecord, Event, EventDutyAssignment, EventDutyFulfillment, Member, SystemRole
-from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, TokenResponse
+from app.models import Account, AccountStatus, AttendanceRecord, Event, EventDutyAssignment, EventDutyFulfillment, Member, SystemRole, Venue
+from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 
@@ -89,6 +89,20 @@ def update_member(member_id: str, payload: MemberUpdate, actor: Member = Depends
     session.commit()
     session.refresh(member)
     return member
+
+
+@app.get("/venues", response_model=list[VenueResponse])
+def list_venues(_: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[Venue]:
+    return list(session.scalars(select(Venue).order_by(Venue.name)))
+
+
+@app.post("/venues", response_model=VenueResponse, status_code=status.HTTP_201_CREATED)
+def create_venue(payload: VenueCreate, _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> Venue:
+    venue = Venue(**payload.model_dump())
+    session.add(venue)
+    session.commit()
+    session.refresh(venue)
+    return venue
 
 
 @app.get("/events", response_model=list[EventResponse])

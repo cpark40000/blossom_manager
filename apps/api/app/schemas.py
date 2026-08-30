@@ -47,6 +47,19 @@ class MemberResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class VenueCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    address: str | None = None
+    phone: str | None = None
+    parking_info: str | None = None
+    memo: str | None = None
+
+
+class VenueResponse(VenueCreate):
+    id: str
+    model_config = {"from_attributes": True}
+
+
 class EventCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     event_type: EventType
