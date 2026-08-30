@@ -13,3 +13,4 @@ node_modules/
 dist/
 build/
 apps/api/uploads/
+apps/api/blossom.db
