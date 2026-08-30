@@ -11,6 +11,8 @@ def test_local_photo_storage_writes_inside_configured_root(tmp_path: Path) -> No
     saved = storage.local_path("event/photo.jpg")
     assert saved is not None
     assert saved.read_bytes() == b"image"
+    storage.delete("event/photo.jpg")
+    assert storage.local_path("event/photo.jpg") is None
 
 
 def test_local_photo_storage_rejects_path_traversal(tmp_path: Path) -> None:

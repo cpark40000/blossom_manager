@@ -7,7 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.main import app, get_session
-from app.models import Account, AttendanceRecord, Member, SystemRole
+from app.models import Account, AttendanceRecord, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole
 from app.security import hash_password
 
 
@@ -370,7 +370,7 @@ def test_photo_upload_is_limited_and_content_is_operator_only(tmp_path, monkeypa
     client, session = make_client()
     try:
         add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
-        add_account(session, name="일반 회원", nickname="일반", login_id="member", role=SystemRole.MEMBER)
+        member = add_account(session, name="일반 회원", nickname="일반", login_id="member", role=SystemRole.MEMBER)
         admin_headers = auth_headers(client, "admin")
         member_headers = auth_headers(client, "member")
         event = client.post(
@@ -401,6 +401,31 @@ def test_photo_upload_is_limited_and_content_is_operator_only(tmp_path, monkeypa
             files={"file": ("large.png", b"12345", "image/png")},
         )
         assert too_large.status_code == 413
+
+        assert client.put(
+            f"/events/{event['id']}/attendance",
+            headers=admin_headers,
+            json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
+        ).status_code == 200
+        assert client.put(
+            f"/events/{event['id']}/duties/VEST/assignments",
+            headers=admin_headers,
+            json={"member_ids": [member.id]},
+        ).status_code == 200
+        assert client.post(
+            f"/events/{event['id']}/duties/fulfillments",
+            headers=member_headers,
+            json={"member_id": member.id, "duty_type": "VEST"},
+        ).status_code == 201
+
+        deleted = client.delete(f"/events/{event['id']}", headers=admin_headers)
+        assert deleted.status_code == 204
+        assert client.get(f"/events/{event['id']}", headers=admin_headers).status_code == 404
+        assert session.query(AttendanceRecord).filter_by(event_id=event["id"]).count() == 0
+        assert session.query(EventDutyAssignment).filter_by(event_id=event["id"]).count() == 0
+        assert session.query(EventDutyFulfillment).filter_by(event_id=event["id"]).count() == 0
+        assert session.query(EventPhoto).filter_by(event_id=event["id"]).count() == 0
+        assert not (tmp_path / uploaded.json()["storage_key"]).exists()
     finally:
         app.dependency_overrides.clear()
         session.close()

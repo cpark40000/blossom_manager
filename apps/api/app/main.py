@@ -2,6 +2,7 @@ from collections.abc import Generator
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 import json
+import logging
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -25,6 +26,7 @@ from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
 
 app = FastAPI(title="Blossom Manager API", version="0.1.0")
+logger = logging.getLogger(__name__)
 CLUB_TIMEZONE = ZoneInfo(club_timezone())
 INITIAL_MEMBER_PASSWORD = "1234"
 app.add_middleware(
@@ -329,8 +331,20 @@ def delete_event(event_id: str, actor: Member = Depends(current_member), session
         raise HTTPException(status_code=404, detail="event not found")
     if event.created_by != actor.id and actor.system_role not in (SystemRole.ADMIN, SystemRole.OPERATOR):
         raise HTTPException(status_code=403, detail="cannot delete another member's event")
+    photo_keys = list(session.scalars(select(EventPhoto.storage_key).where(EventPhoto.event_id == event_id)))
+    session.query(AttendanceRecord).filter_by(event_id=event_id).delete(synchronize_session=False)
+    session.query(EventDutyAssignment).filter_by(event_id=event_id).delete(synchronize_session=False)
+    session.query(EventDutyFulfillment).filter_by(event_id=event_id).delete(synchronize_session=False)
+    session.query(EventPhoto).filter_by(event_id=event_id).delete(synchronize_session=False)
     session.delete(event)
     session.commit()
+    if photo_keys:
+        storage = photo_storage()
+        for storage_key in photo_keys:
+            try:
+                storage.delete(storage_key)
+            except Exception:
+                logger.exception("failed to delete event photo from storage", extra={"storage_key": storage_key})
 
 
 @app.get("/events/{event_id}/attendance")

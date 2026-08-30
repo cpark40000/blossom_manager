@@ -16,6 +16,7 @@ export default function EventDetailPage() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [message, setMessage] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -43,8 +44,21 @@ export default function EventDetailPage() {
     event.target.value = "";
   }
 
+  async function deleteEvent() {
+    if (!window.confirm(`'${event?.title ?? "이 일정"}'을 삭제할까요? 출석·당번·사진 기록도 함께 삭제됩니다.`)) return;
+    setDeleting(true); setMessage("");
+    try {
+      await apiFetch(`/events/${id}`, { method: "DELETE" });
+      router.replace("/calendar");
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "일정을 삭제하지 못했습니다.");
+      setDeleting(false);
+    }
+  }
+
   if (!event) return <main><p>{message || "일정을 불러오는 중…"}</p></main>;
   const canConfirm = me?.system_role === "ADMIN" || me?.system_role === "OPERATOR";
+  const canDelete = me?.id === event.created_by || canConfirm;
   return <main>
     <header><p>{formatEventDate(event.start_at)}</p><h1>{event.title}</h1></header>
     <section className="card detail-list">
@@ -57,6 +71,6 @@ export default function EventDetailPage() {
     <section><h2>사진</h2><label className="upload-button">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p></section>
     {me && <DutyManager eventId={id} members={members} role={me.system_role} />}
     {message && <p className="notice">{message}</p>}
-    <Link className="secondary-button" href="/calendar">캘린더로</Link>
+    <div className="event-actions"><Link className="secondary-button" href="/calendar">캘린더로</Link>{canDelete && <button className="danger-button" onClick={deleteEvent} disabled={deleting}>{deleting ? "삭제 중…" : "일정 삭제"}</button>}</div>
   </main>;
 }

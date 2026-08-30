@@ -41,6 +41,9 @@ nav .active{color:#e11d48;font-weight:700}
 .form .check{display:flex;align-items:center}
 .form .check input{width:auto}
 .secondary-button{display:inline-block;color:#475569;text-decoration:none;padding:11px 4px;margin-top:8px}
+.event-actions{display:flex;align-items:center;justify-content:space-between;margin-top:20px}
+.danger-button{border:1px solid #dc2626;border-radius:10px;background:#fff;color:#dc2626;padding:10px 14px;font-weight:700;cursor:pointer}
+.danger-button:disabled{opacity:.5}
 .error{color:#be123c}
 .notice{background:#fff1f2;color:#9f1239;border-radius:10px;padding:12px}
 .empty,.muted{color:#64748b;font-size:14px}

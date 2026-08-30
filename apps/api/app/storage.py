@@ -9,6 +9,7 @@ import boto3
 
 class PhotoStorage(Protocol):
     def put(self, key: str, content: bytes, content_type: str) -> None: ...
+    def delete(self, key: str) -> None: ...
     def local_path(self, key: str) -> Path | None: ...
     def signed_url(self, key: str, expires_in: int = 300) -> str | None: ...
 
@@ -27,6 +28,10 @@ class LocalPhotoStorage:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
+
+    def delete(self, key: str) -> None:
+        path = self._path(key)
+        path.unlink(missing_ok=True)
 
     def local_path(self, key: str) -> Path | None:
         path = self._path(key)
@@ -49,6 +54,9 @@ class S3PhotoStorage:
 
     def put(self, key: str, content: bytes, content_type: str) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=content, ContentType=content_type)
+
+    def delete(self, key: str) -> None:
+        self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def local_path(self, key: str) -> None:
         return None
