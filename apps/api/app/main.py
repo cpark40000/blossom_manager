@@ -481,6 +481,7 @@ def build_award_ranking(year: int, month: int, session: Session) -> tuple[list[d
     )
     member_by_id = {member.id: member for member in members}
     ranking = rank_award_candidates(scores)
+    top_key = (ranking[0].score, ranking[0].previous_month_score) if ranking else None
     ranked_ids = {item.member_id for item in ranking}
     ordered = ranking + [item for item in scores if item.member_id not in ranked_ids]
     return [{
@@ -489,6 +490,7 @@ def build_award_ranking(year: int, month: int, session: Session) -> tuple[list[d
         "score": item.score,
         "previous_month_score": item.previous_month_score,
         "eligible": item.eligible,
+        "selectable": item.eligible and top_key == (item.score, item.previous_month_score),
         "exclusion_reason": item.exclusion_reason,
         "rank": index + 1 if item.eligible else None,
     } for index, item in enumerate(ordered)], prior_winner_ids
@@ -510,10 +512,10 @@ def attendance_award_ranking(year: int, month: int, _: Member = Depends(current_
 @app.put("/awards/attendance/{year}/{month}")
 def decide_attendance_award(year: int, month: int, payload: AwardDecision, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
     ranking, _ = build_award_ranking(year, month, session)
-    eligible = {item["member_id"]: item for item in ranking if item["eligible"]}
+    eligible = {item["member_id"]: item for item in ranking if item["selectable"]}
     winner_ids = set(payload.member_ids)
     if not winner_ids.issubset(eligible):
-        raise HTTPException(status_code=422, detail="only eligible candidates can win")
+        raise HTTPException(status_code=422, detail="winners must be tied for the highest current and previous-month scores")
     award_month, _ = month_bounds(year, month)
     session.query(AttendanceAward).filter_by(award_month=award_month).delete()
     award_type = AwardType.CO_WINNER if len(winner_ids) > 1 else AwardType.SINGLE

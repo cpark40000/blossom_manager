@@ -185,6 +185,13 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         assert award.status_code == 200
         candidate = next(item for item in award.json()["candidates"] if item["member_id"] == member.id)
         assert candidate["score"] == 1.5
+        assert candidate["selectable"] is True
+        invalid_decision = client.put(
+            "/awards/attendance/2026/9",
+            headers=headers,
+            json={"member_ids": [admin.id], "decision_reason": "낮은 순위 선택 시도"},
+        )
+        assert invalid_decision.status_code == 422
         decided = client.put(
             "/awards/attendance/2026/9",
             headers=headers,
