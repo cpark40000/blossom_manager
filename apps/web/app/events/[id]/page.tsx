@@ -75,7 +75,7 @@ export default function EventDetailPage() {
     <section><h2>출석</h2>{attendanceConfirmed ? <div className="card detail-list attendance-summary">
       <p><b>참석 인원</b><span>{attendeeNames.length}명</span></p>
       <p><b>참석자</b><span>{attendeeNames.length ? attendeeNames.join(", ") : "없음"}</span></p>
-      {canConfirm && <Link className="secondary-button" href={`/events/${id}/attendance`}>출석 수정</Link>}
+      {canConfirm && <Link className="button" href={`/events/${id}/attendance`}>출석 수정</Link>}
     </div> : canConfirm ? <Link className="button" href={`/events/${id}/attendance`}>수동 출석 입력·확정</Link> : <p className="muted">아직 출석이 확정되지 않았습니다.</p>}</section>
     <section><h2>사진</h2><label className="upload-button">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p></section>
     {me && <DutyManager eventId={id} members={members.filter(member => member.status === "ACTIVE")} role={me.system_role} />}
