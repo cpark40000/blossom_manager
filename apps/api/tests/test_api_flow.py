@@ -264,3 +264,43 @@ def test_protected_api_requires_login() -> None:
     finally:
         app.dependency_overrides.clear()
         session.close()
+
+
+def test_photo_upload_is_limited_and_content_is_operator_only(tmp_path, monkeypatch) -> None:
+    client, session = make_client()
+    try:
+        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        add_account(session, name="일반 회원", nickname="일반", login_id="member", role=SystemRole.MEMBER)
+        admin_headers = auth_headers(client, "admin")
+        member_headers = auth_headers(client, "member")
+        event = client.post(
+            "/events",
+            headers=admin_headers,
+            json={
+                "title": "사진 업로드 검증", "event_type": "TRAINING",
+                "start_at": "2026-09-10T20:00:00+09:00", "end_at": "2026-09-10T22:00:00+09:00",
+            },
+        ).json()
+        monkeypatch.setenv("LOCAL_STORAGE_PATH", str(tmp_path))
+        monkeypatch.setenv("MAX_PHOTO_BYTES", "100")
+        uploaded = client.post(
+            f"/events/{event['id']}/photos",
+            headers=member_headers,
+            files={"file": ("team.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+        )
+        assert uploaded.status_code == 201
+        photo_id = uploaded.json()["id"]
+        assert len(client.get(f"/events/{event['id']}/photos", headers=member_headers).json()) == 1
+        assert client.get(f"/photos/{photo_id}/content", headers=admin_headers).status_code == 200
+        assert client.get(f"/photos/{photo_id}/content", headers=member_headers).status_code == 403
+
+        monkeypatch.setenv("MAX_PHOTO_BYTES", "4")
+        too_large = client.post(
+            f"/events/{event['id']}/photos",
+            headers=member_headers,
+            files={"file": ("large.png", b"12345", "image/png")},
+        )
+        assert too_large.status_code == 413
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
