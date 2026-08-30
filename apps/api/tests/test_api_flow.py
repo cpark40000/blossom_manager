@@ -95,6 +95,18 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         assert created.status_code == 201
         event_id = created.json()["id"]
 
+        duplicate = client.post(
+            "/events",
+            headers=headers,
+            json={
+                "title": "수요일 훈련",
+                "event_type": "TRAINING",
+                "start_at": "2026-09-02T20:00:00+09:00",
+                "end_at": "2026-09-02T22:00:00+09:00",
+            },
+        )
+        assert duplicate.status_code == 409
+
         listed = client.get(
             "/events?from_at=2026-09-01T00:00:00%2B09:00&to_at=2026-10-01T00:00:00%2B09:00",
             headers=headers,
@@ -184,6 +196,16 @@ def test_member_cannot_confirm_attendance() -> None:
             json={"records": [{"member_id": member.id, "status": "PRESENT"}]},
         )
         assert response.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
+def test_protected_api_requires_login() -> None:
+    client, session = make_client()
+    try:
+        assert client.get("/events").status_code == 401
+        assert client.get("/members").status_code == 401
     finally:
         app.dependency_overrides.clear()
         session.close()

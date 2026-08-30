@@ -28,7 +28,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-bearer = HTTPBearer()
+bearer = HTTPBearer(auto_error=False)
 
 
 @app.get("/health")
@@ -42,8 +42,10 @@ def get_session() -> Generator[Session, None, None]:
 
 
 def current_member(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer), session: Session = Depends(get_session)
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer), session: Session = Depends(get_session)
 ) -> Member:
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="authentication required")
     try:
         member_id = read_access_token(credentials.credentials)
     except jwt.InvalidTokenError as error:
@@ -169,7 +171,11 @@ def get_event(event_id: str, _: Member = Depends(current_member), session: Sessi
 def create_event(payload: EventCreate, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> Event:
     event = Event(**payload.model_dump(), created_by=actor.id)
     session.add(event)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="event with same title and start time already exists") from error
     session.refresh(event)
     return event
 
