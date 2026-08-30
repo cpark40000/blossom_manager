@@ -337,3 +337,35 @@ def test_photo_upload_is_limited_and_content_is_operator_only(tmp_path, monkeypa
     finally:
         app.dependency_overrides.clear()
         session.close()
+
+
+def test_korean_month_boundary_is_used_for_statistics() -> None:
+    client, session = make_client()
+    try:
+        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        member = add_account(session, name="월초 가입", nickname="월초", login_id="month-start", role=SystemRole.MEMBER)
+        member.joined_at = date(2026, 9, 1)
+        session.commit()
+        headers = auth_headers(client, "admin")
+        event = client.post(
+            "/events",
+            headers=headers,
+            json={
+                "title": "9월 첫 일정", "event_type": "TRAINING",
+                "start_at": "2026-09-01T00:30:00+09:00", "end_at": "2026-09-01T02:30:00+09:00",
+                "is_official_attendance": True,
+            },
+        ).json()
+        assert event["start_at"] == "2026-08-31T15:30:00Z"
+        assert client.put(
+            f"/events/{event['id']}/attendance",
+            headers=headers,
+            json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
+        ).status_code == 200
+        stats = client.get("/statistics/attendance?year=2026&month=9", headers=headers).json()
+        member_stats = next(item for item in stats if item["member_id"] == member.id)
+        assert member_stats["eligible_events"] == 1
+        assert member_stats["attended_events"] == 1
+    finally:
+        app.dependency_overrides.clear()
+        session.close()

@@ -24,3 +24,7 @@ def cors_origins() -> list[str]:
 
 def max_photo_bytes() -> int:
     return int(os.getenv("MAX_PHOTO_BYTES", str(10 * 1024 * 1024)))
+
+
+def club_timezone() -> str:
+    return os.getenv("CLUB_TIMEZONE", "Asia/Seoul")

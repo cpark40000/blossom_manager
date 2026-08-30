@@ -3,6 +3,7 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 import json
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
@@ -14,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.config import cors_origins, max_photo_bytes
+from app.config import club_timezone, cors_origins, max_photo_bytes
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
 from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
@@ -23,6 +24,7 @@ from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
 
 app = FastAPI(title="Blossom Manager API", version="0.1.0")
+CLUB_TIMEZONE = ZoneInfo(club_timezone())
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
@@ -31,6 +33,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 bearer = HTTPBearer(auto_error=False)
+
+
+def event_local_date(value: datetime) -> date:
+    aware = value.replace(tzinfo=value.tzinfo or timezone.utc)
+    return aware.astimezone(CLUB_TIMEZONE).date()
+
+
+def local_midnight_utc(value: date) -> datetime:
+    return datetime.combine(value, datetime.min.time(), tzinfo=CLUB_TIMEZONE).astimezone(timezone.utc)
 
 
 @app.get("/health")
@@ -76,11 +87,21 @@ def require_roles(*roles: SystemRole):
 def dashboard(_: Member = Depends(current_member), session: Session = Depends(get_session)) -> dict[str, object]:
     now = datetime.now(timezone.utc)
     events = list(session.scalars(select(Event).order_by(Event.start_at)))
-    confirmed_event_ids = set(session.scalars(select(AttendanceRecord.event_id).where(AttendanceRecord.confirmed_at.is_not(None))))
+    active_members = list(session.scalars(select(Member).where(Member.status == MemberStatus.ACTIVE)))
+    confirmed_records = list(session.scalars(select(AttendanceRecord).where(AttendanceRecord.confirmed_at.is_not(None))))
+    confirmed_by_event: dict[str, set[str]] = {}
+    for record in confirmed_records:
+        confirmed_by_event.setdefault(record.event_id, set()).add(record.member_id)
     assignments = list(session.scalars(select(EventDutyAssignment)))
     assignment_keys = {(item.event_id, item.duty_type) for item in assignments}
     upcoming = [event for event in events if event.status.value == "SCHEDULED" and event.start_at.replace(tzinfo=event.start_at.tzinfo or timezone.utc) >= now][:5]
-    unconfirmed = [event for event in events if event.is_official_attendance and event.status.value != "CANCELLED" and event.start_at.replace(tzinfo=event.start_at.tzinfo or timezone.utc) < now and event.id not in confirmed_event_ids]
+    unconfirmed = []
+    for event in events:
+        if not event.is_official_attendance or event.status.value == "CANCELLED" or event.start_at.replace(tzinfo=event.start_at.tzinfo or timezone.utc) >= now:
+            continue
+        expected_member_ids = {member.id for member in active_members if member.joined_at <= event_local_date(event.start_at)}
+        if not expected_member_ids.issubset(confirmed_by_event.get(event.id, set())):
+            unconfirmed.append(event)
     duty_unassigned = sum((event.id, duty) not in assignment_keys for event in upcoming for duty in DutyType)
     photo_count = session.query(EventPhoto).count()
     current_month = date(now.year, now.month, 1)
@@ -408,15 +429,16 @@ def get_photo_content(photo_id: str, _: Member = Depends(require_roles(SystemRol
 
 @app.get("/statistics/attendance")
 def attendance_statistics(year: int, month: int, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[dict[str, object]]:
-    from datetime import timezone
-    start = datetime(year, month, 1, tzinfo=timezone.utc)
-    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=timezone.utc)
+    start_date, _ = month_bounds(year, month)
+    next_month = date(year + (month == 12), month % 12 + 1, 1)
+    start = local_midnight_utc(start_date)
+    end = local_midnight_utc(next_month)
     events = list(session.scalars(select(Event).where(Event.start_at >= start, Event.start_at < end)))
     records = list(session.scalars(select(AttendanceRecord).where(AttendanceRecord.confirmed_at.is_not(None))))
     result = []
     for member in session.scalars(select(Member)):
         member_records = {record.event_id: record.status for record in records if record.member_id == member.id}
-        rate = calculate_attendance_rate(member.joined_at, member.exclude_from_attendance_rate, [(event.id, event.start_at.date(), event.is_official_attendance, event.status) for event in events], member_records)
+        rate = calculate_attendance_rate(member.joined_at, member.exclude_from_attendance_rate, [(event.id, event_local_date(event.start_at), event.is_official_attendance, event.status) for event in events], member_records)
         result.append({"member_id": member.id, "eligible_events": rate.eligible_events, "attended_events": rate.attended_events, "attendance_rate": rate.rate})
     return result
 
@@ -472,8 +494,8 @@ def build_award_ranking(year: int, month: int, session: Session) -> tuple[list[d
         AttendanceAward.award_month >= lookback_start,
         AttendanceAward.award_month < period_start,
     )))
-    event_start = datetime.combine(previous_start, datetime.min.time(), tzinfo=timezone.utc)
-    event_end = datetime.combine(period_end + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+    event_start = local_midnight_utc(previous_start)
+    event_end = local_midnight_utc(period_end + timedelta(days=1))
     events = list(session.scalars(select(Event).where(Event.start_at >= event_start, Event.start_at < event_end)))
     event_ids = [event.id for event in events]
     records = list(session.scalars(select(AttendanceRecord).where(
@@ -487,7 +509,7 @@ def build_award_ranking(year: int, month: int, session: Session) -> tuple[list[d
         excluded=member.exclude_from_award,
         is_director_or_coach=member.id in excluded_position_ids,
     ) for member in members]
-    award_events = [AwardEvent(event.id, event.start_at.date(), event.is_official_attendance, event.lesson_enabled, event.status) for event in events]
+    award_events = [AwardEvent(event.id, event_local_date(event.start_at), event.is_official_attendance, event.lesson_enabled, event.status) for event in events]
     award_records = [AwardAttendance(record.member_id, record.event_id, record.status) for record in records]
     previous_scores = {
         score.member_id: score.score for score in calculate_award_scores(

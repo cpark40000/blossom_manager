@@ -22,6 +22,7 @@ services:
       DATABASE_URL: postgresql+psycopg://blossom:${POSTGRES_PASSWORD}@postgres:5432/blossom
       AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      CLUB_TIMEZONE: ${CLUB_TIMEZONE:-Asia/Seoul}
       STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
       STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
       STORAGE_BUCKET: ${STORAGE_BUCKET:-}
