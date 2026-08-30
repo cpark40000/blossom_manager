@@ -49,6 +49,7 @@ nav .active{color:#e11d48;font-weight:700}
 .empty,.muted{color:#64748b;font-size:14px}
 .detail-list p{display:grid;grid-template-columns:90px 1fr;gap:8px}
 .detail-list p span{color:#475569}
+.attendance-summary .secondary-button{justify-self:start}
 .upload-button input{display:none}
 .event-link{display:flex;justify-content:space-between;gap:12px;color:#1f2937;text-decoration:none}
 .event-link small{color:#64748b;font-weight:400;text-align:right}
