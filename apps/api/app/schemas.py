@@ -103,6 +103,16 @@ class EventResponse(EventCreate):
     model_config = {"from_attributes": True}
 
 
+class EventPhotoResponse(BaseModel):
+    id: str
+    event_id: str
+    storage_key: str
+    uploaded_by: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class AttendanceItem(BaseModel):
     member_id: str
     status: AttendanceStatus

@@ -1,0 +1,80 @@
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+
+export type Role = "ADMIN" | "OPERATOR" | "MEMBER";
+export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED" | "UNKNOWN";
+
+export type Member = {
+  id: string;
+  name: string;
+  nickname: string;
+  system_role: Role;
+  status: string;
+  joined_at: string;
+};
+
+export type Event = {
+  id: string;
+  title: string;
+  event_type: string;
+  start_at: string;
+  end_at: string;
+  venue_id: string | null;
+  venue_text: string | null;
+  description: string | null;
+  is_official_attendance: boolean;
+  lesson_enabled: boolean;
+  status: string;
+  created_by: string;
+};
+
+export type AttendanceRecord = {
+  id: string;
+  event_id: string;
+  member_id: string;
+  status: AttendanceStatus;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+};
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export function getToken(): string | null {
+  return typeof window === "undefined" ? null : localStorage.getItem("blossom_access_token");
+}
+
+export function setToken(token: string): void {
+  localStorage.setItem("blossom_access_token", token);
+}
+
+export function clearToken(): void {
+  localStorage.removeItem("blossom_access_token");
+}
+
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const headers = new Headers(options.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  const response = await fetch(`${API_URL}${path}`, { ...options, headers, cache: "no-store" });
+  if (response.status === 401) clearToken();
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body?.detail ?? "요청을 처리하지 못했습니다.");
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export function formatEventDate(value: string): string {
+  return new Intl.DateTimeFormat("ko-KR", {
+    month: "numeric",
+    day: "numeric",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}

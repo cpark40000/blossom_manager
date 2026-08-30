@@ -1,6 +1,23 @@
-const members = ["김민수", "박지수", "이현우", "최유진", "정다은"];
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import BottomNav from "../components/BottomNav";
+import { ApiError, apiFetch, Event, formatEventDate } from "../lib/api";
 
 export default function AttendancePage() {
-  return <main><header><p>9월 2일 수요일</p><h1>수동 출석</h1></header><section className="card"><strong>훈련 및 강습 · 20:00</strong><p>사진은 참고용이며, 아래 확정 기록만 공식 출석에 반영됩니다.</p></section>{members.map((member, index) => <div className="event" key={member}>{member} · {index < 3 ? "출석" : "미확인"}</div>)}<button>출석 확정</button><nav><Link href="/">홈</Link><Link href="/calendar">캘린더</Link><Link className="active" href="/attendance">출석</Link><a>통계</a><a>내 정보</a></nav></main>;
+  const router = useRouter();
+  const [events, setEvents] = useState<Event[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    apiFetch<Event[]>("/events").then(items => setEvents(items.filter(item => item.is_official_attendance && item.status !== "CANCELLED").reverse()))
+      .catch(reason => reason instanceof ApiError && reason.status === 401 ? router.replace("/login") : setError("일정을 불러오지 못했습니다."));
+  }, [router]);
+  return <main><header><p>공식 기록</p><h1>수동 출석</h1></header>
+    {error && <p className="error">{error}</p>}
+    {events.map(event => <Link className="event event-link" href={`/events/${event.id}/attendance`} key={event.id}><span>{event.title}</span><small>{formatEventDate(event.start_at)}</small></Link>)}
+    {!error && events.length === 0 && <p className="empty">출석을 기록할 공식 일정이 없습니다.</p>}
+    <BottomNav />
+  </main>;
 }
-import Link from "next/link";

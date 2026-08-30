@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import Account, AccountStatus, AttendanceRecord, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole, Venue
-from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 
@@ -132,6 +132,14 @@ def list_events(from_at: datetime | None = None, to_at: datetime | None = None, 
     return list(session.scalars(statement))
 
 
+@app.get("/events/{event_id}", response_model=EventResponse)
+def get_event(event_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> Event:
+    event = session.get(Event, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    return event
+
+
 @app.post("/events", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
 def create_event(payload: EventCreate, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> Event:
     event = Event(**payload.model_dump(), created_by=actor.id)
@@ -177,6 +185,7 @@ def get_attendance(event_id: str, _: Member = Depends(current_member), session: 
             "status": record.status.value,
             "source": record.source.value,
             "confirmed_by": record.confirmed_by,
+            "confirmed_at": record.confirmed_at.isoformat() if record.confirmed_at else None,
         }
         for record in records
     ]
@@ -187,6 +196,8 @@ def save_attendance(event_id: str, payload: AttendanceBatch, actor: Member = Dep
     if session.get(Event, event_id) is None:
         raise HTTPException(status_code=404, detail="event not found")
     for item in payload.records:
+        if session.get(Member, item.member_id) is None:
+            raise HTTPException(status_code=404, detail=f"member not found: {item.member_id}")
         record = session.scalar(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id, AttendanceRecord.member_id == item.member_id))
         if record is None:
             record = AttendanceRecord(event_id=event_id, member_id=item.member_id, status=item.status)
@@ -240,6 +251,13 @@ async def upload_event_photo(event_id: str, file: UploadFile = File(...), actor:
     session.add(photo)
     session.commit()
     return {"id": photo.id, "storage_key": key}
+
+
+@app.get("/events/{event_id}/photos", response_model=list[EventPhotoResponse])
+def list_event_photos(event_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[EventPhoto]:
+    if session.get(Event, event_id) is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    return list(session.scalars(select(EventPhoto).where(EventPhoto.event_id == event_id).order_by(EventPhoto.created_at.desc())))
 
 
 @app.get("/statistics/attendance")

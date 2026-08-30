@@ -1,12 +1,26 @@
-const events = ["9/2 수요일 훈련 · 20:00", "9/6 일요일 강습 · 18:00"];
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import BottomNav from "./components/BottomNav";
+import { ApiError, apiFetch, Event, formatEventDate } from "./lib/api";
 
 export default function HomePage() {
+  const router = useRouter();
+  const [events, setEvents] = useState<Event[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    apiFetch<Event[]>(`/events?from_at=${encodeURIComponent(new Date().toISOString())}`)
+      .then(items => setEvents(items.slice(0, 5)))
+      .catch(reason => reason instanceof ApiError && reason.status === 401 ? router.replace("/login") : setError("일정을 불러오지 못했습니다."));
+  }, [router]);
+  const next = events[0];
   return <main>
-    <header><p>블라썸 풋살</p><h1>이번 주 일정</h1></header>
-    <section className="card"><strong>{events[0]}</strong><p>블라썸 풋살장 · 공식 일정 · 강습</p><Link className="button" href="/attendance">일정 보기</Link></section>
-    <section><h2>운영 현황</h2><div className="grid"><article>출석 미확정<strong>1건</strong></article><article>당번 미지정<strong>2건</strong></article><article>사진 확인<strong>0건</strong></article></div></section>
-    <section><h2>다가오는 일정</h2>{events.map(event => <div className="event" key={event}>{event}</div>)}</section>
-    <nav><Link className="active" href="/">홈</Link><Link href="/calendar">캘린더</Link><Link href="/attendance">출석</Link><a>통계</a><a>내 정보</a></nav>
+    <header><p>블라썸 풋살</p><h1>다가오는 일정</h1></header>
+    {next ? <section className="card"><strong>{next.title} · {formatEventDate(next.start_at)}</strong><p>{next.venue_text || "구장 미정"} · {next.is_official_attendance ? "공식 일정" : "출석 제외"}{next.lesson_enabled ? " · 강습" : ""}</p><Link className="button" href={`/events/${next.id}`}>일정 보기</Link></section> : <section className="card"><strong>예정된 일정이 없습니다.</strong><p>캘린더에서 첫 일정을 등록해주세요.</p><Link className="button" href="/events/new">일정 등록</Link></section>}
+    {error && <p className="error">{error}</p>}
+    <section><h2>다가오는 일정</h2>{events.map(event => <Link className="event event-link" href={`/events/${event.id}`} key={event.id}><span>{event.title}</span><small>{formatEventDate(event.start_at)}</small></Link>)}</section>
+    <BottomNav />
   </main>;
 }
-import Link from "next/link";
