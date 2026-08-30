@@ -59,7 +59,7 @@ export default function ManualAttendancePage() {
       const isSelected = selected.includes(member.id);
       return <button type="button" aria-pressed={isSelected} className={`attendance-person${isSelected ? " selected" : ""}`} onClick={() => toggleAttendance(member.id)} key={member.id}>
         <span className="attendance-check">{isSelected ? "✓" : ""}</span>
-        <span><b>{memberDisplayName(member)}</b>{!member.nickname && <small>닉네임 미설정</small>}</span>
+        <span><b>{memberDisplayName(member)}</b></span>
       </button>;
     })}</div>
     {message && <p className="notice">{message}</p>}
