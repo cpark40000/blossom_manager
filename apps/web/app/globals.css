@@ -51,12 +51,13 @@ nav .active{color:#e11d48;font-weight:700}
 .event-link small{color:#64748b;font-weight:400;text-align:right}
 .search{margin:18px 0}
 .attendance-list{display:grid;gap:10px}
-.attendance-row{background:#fff;border-radius:14px;padding:14px}
-.attendance-row>div:first-child{display:flex;justify-content:space-between;margin-bottom:10px}
-.attendance-row small{color:#64748b}
-.status-buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
-.status-buttons button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:8px 2px;color:#475569}
-.status-buttons button.selected{background:#e11d48;border-color:#e11d48;color:#fff;font-weight:700}
+.attendance-count{display:block;margin-top:12px;color:#e11d48}
+.attendance-person{display:grid;grid-template-columns:30px 1fr;align-items:center;gap:10px;width:100%;border:1px solid transparent;border-radius:14px;background:#fff;padding:14px;color:#1f2937;text-align:left;cursor:pointer}
+.attendance-person.selected{border-color:#e11d48;background:#fff1f2}
+.attendance-person>span:last-child{display:grid;gap:3px}
+.attendance-person small{color:#64748b}
+.attendance-check{display:grid;width:26px;height:26px;place-items:center;border:1px solid #cbd5e1;border-radius:50%;color:#fff}
+.attendance-person.selected .attendance-check{border-color:#e11d48;background:#e11d48;font-weight:700}
 .action-row{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:18px}
 .action-row .full-button{margin:0}
 .secondary-action{border:1px solid #e11d48;background:#fff;color:#e11d48;border-radius:10px;font-weight:700}

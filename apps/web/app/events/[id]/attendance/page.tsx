@@ -3,16 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ApiError, apiFetch, AttendanceRecord, AttendanceStatus, Event, formatEventDate, Member, memberDisplayName } from "../../../lib/api";
-
-const statuses: [AttendanceStatus, string][] = [["PRESENT", "출석"], ["ABSENT", "결석"], ["LATE", "지각"], ["EXCUSED", "사유"]];
+import { ApiError, apiFetch, AttendanceRecord, Event, formatEventDate, Member, memberDisplayName } from "../../../lib/api";
 
 export default function ManualAttendancePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [event, setEvent] = useState<Event | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
-  const [selected, setSelected] = useState<Record<string, AttendanceStatus>>({});
+  const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -27,7 +25,7 @@ export default function ManualAttendancePage() {
       }
       const eventDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(loadedEvent.start_at));
       setEvent(loadedEvent); setMembers(loadedMembers.filter(member => member.status === "ACTIVE" && member.joined_at <= eventDate));
-      setSelected(Object.fromEntries(records.map(record => [record.member_id, record.status])));
+      setSelected(records.filter(record => record.status === "PRESENT").map(record => record.member_id));
     }).catch(reason => {
       if (reason instanceof ApiError && reason.status === 401) router.replace("/login");
       else setMessage(reason instanceof Error ? reason.message : "출석 정보를 불러오지 못했습니다.");
@@ -36,12 +34,16 @@ export default function ManualAttendancePage() {
 
   const visible = useMemo(() => members.filter(member => `${member.name} ${member.nickname ?? ""}`.toLowerCase().includes(search.toLowerCase())), [members, search]);
 
-  async function save(confirm: boolean) {
+  function toggleAttendance(memberId: string) {
+    setSelected(current => current.includes(memberId) ? current.filter(id => id !== memberId) : [...current, memberId]);
+  }
+
+  async function save() {
     setSaving(true); setMessage("");
     try {
-      const records = members.map(member => ({ member_id: member.id, status: selected[member.id] ?? "UNKNOWN" }));
-      await apiFetch(`/events/${id}/attendance`, { method: "PUT", body: JSON.stringify({ confirm, records }) });
-      setMessage(confirm ? `${records.length}명의 공식 출석을 확정했습니다.` : "출석 상태를 임시 저장했습니다. 통계에는 확정 후 반영됩니다.");
+      const records = members.map(member => ({ member_id: member.id, status: selected.includes(member.id) ? "PRESENT" : "ABSENT" }));
+      await apiFetch(`/events/${id}/attendance`, { method: "PUT", body: JSON.stringify({ confirm: true, records }) });
+      setMessage(`출석자 ${selected.length}명의 공식 출석을 확정했습니다.`);
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : "출석을 저장하지 못했습니다."); }
     finally { setSaving(false); }
   }
@@ -49,14 +51,17 @@ export default function ManualAttendancePage() {
   if (!event) return <main><p>{message || "출석 정보를 불러오는 중…"}</p><Link href={`/events/${id}`}>돌아가기</Link></main>;
   return <main>
     <header><p>{formatEventDate(event.start_at)}</p><h1>수동 출석</h1></header>
-    <section className="card"><strong>{event.title}</strong><p>아래에서 확정한 기록만 공식 출석과 통계에 반영됩니다.</p></section>
+    <section className="card"><strong>{event.title}</strong><p>참석한 회원의 이름만 눌러 선택한 뒤 출석을 확정해주세요.</p><b className="attendance-count">선택 {selected.length}명</b></section>
     <input className="search" placeholder="회원 이름 또는 닉네임 검색" value={search} onChange={e => setSearch(e.target.value)} />
-    <div className="attendance-list">{visible.map(member => <section className="attendance-row" key={member.id}>
-      <div><b>{memberDisplayName(member)}</b>{!member.nickname && <small>닉네임 미설정</small>}</div>
-      <div className="status-buttons">{statuses.map(([value, label]) => <button className={selected[member.id] === value ? "selected" : ""} onClick={() => setSelected(current => ({ ...current, [member.id]: value }))} key={value}>{label}</button>)}</div>
-    </section>)}</div>
+    <div className="attendance-list">{visible.map(member => {
+      const isSelected = selected.includes(member.id);
+      return <button type="button" aria-pressed={isSelected} className={`attendance-person${isSelected ? " selected" : ""}`} onClick={() => toggleAttendance(member.id)} key={member.id}>
+        <span className="attendance-check">{isSelected ? "✓" : ""}</span>
+        <span><b>{memberDisplayName(member)}</b>{!member.nickname && <small>닉네임 미설정</small>}</span>
+      </button>;
+    })}</div>
     {message && <p className="notice">{message}</p>}
-    <div className="action-row"><button className="secondary-action" onClick={() => save(false)} disabled={saving || members.length === 0}>임시 저장</button><button className="full-button" onClick={() => save(true)} disabled={saving || members.length === 0}>{saving ? "저장 중…" : "공식 출석 확정"}</button></div>
+    <button className="full-button" onClick={save} disabled={saving || members.length === 0}>{saving ? "저장 중…" : `출석 확정 (${selected.length}명)`}</button>
     <Link className="secondary-button" href={`/events/${id}`}>일정 상세로</Link>
   </main>;
 }
