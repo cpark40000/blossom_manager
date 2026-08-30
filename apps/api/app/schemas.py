@@ -65,8 +65,17 @@ class EventCreate(BaseModel):
         return self
 
 
-class EventUpdate(EventCreate):
-    status: EventStatus = EventStatus.SCHEDULED
+class EventUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    event_type: EventType | None = None
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    venue_id: str | None = None
+    venue_text: str | None = None
+    description: str | None = None
+    is_official_attendance: bool | None = None
+    lesson_enabled: bool | None = None
+    status: EventStatus | None = None
 
 
 class EventResponse(EventCreate):

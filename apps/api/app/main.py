@@ -117,7 +117,7 @@ def update_event(event_id: str, payload: EventUpdate, actor: Member = Depends(cu
         raise HTTPException(status_code=404, detail="event not found")
     if event.created_by != actor.id and actor.system_role not in (SystemRole.ADMIN, SystemRole.OPERATOR):
         raise HTTPException(status_code=403, detail="cannot edit another member's event")
-    for field, value in payload.model_dump().items():
+    for field, value in payload.model_dump(exclude_none=True).items():
         setattr(event, field, value)
     session.commit()
     session.refresh(event)
