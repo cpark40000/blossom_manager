@@ -1,24 +1,32 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
+import { FormEvent, Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ApiError, apiFetch, Event } from "../../lib/api";
 
-function localInputValue(date: Date): string {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
+const venues = ["나노파크", "H1정문", "H1도로", "H3옥상", "중동", "기타"] as const;
+
+function localDateValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-export default function NewEventPage() {
+function NewEventForm() {
   const router = useRouter();
-  const initialStart = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  initialStart.setHours(20, 0, 0, 0);
+  const searchParams = useSearchParams();
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const requestedDate = searchParams.get("date");
+  const eventDate = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : localDateValue(tomorrow);
   const [title, setTitle] = useState("훈련");
   const [eventType, setEventType] = useState("TRAINING");
-  const [startAt, setStartAt] = useState(localInputValue(initialStart));
-  const [endAt, setEndAt] = useState(localInputValue(new Date(initialStart.getTime() + 2 * 60 * 60 * 1000)));
-  const [venueText, setVenueText] = useState("");
+  const [startAt, setStartAt] = useState(`${eventDate}T19:00`);
+  const [endAt, setEndAt] = useState(`${eventDate}T21:00`);
+  const [venue, setVenue] = useState<(typeof venues)[number]>("나노파크");
+  const [customVenue, setCustomVenue] = useState("");
   const [description, setDescription] = useState("");
   const [official, setOfficial] = useState(true);
   const [lesson, setLesson] = useState(false);
@@ -28,6 +36,7 @@ export default function NewEventPage() {
   async function submit(event: FormEvent) {
     event.preventDefault(); setSaving(true); setError("");
     try {
+      const venueText = venue === "기타" ? customVenue.trim() : venue;
       const created = await apiFetch<Event>("/events", {
         method: "POST",
         body: JSON.stringify({
@@ -50,7 +59,8 @@ export default function NewEventPage() {
       <label>유형<select value={eventType} onChange={e => setEventType(e.target.value)}><option value="TRAINING">훈련</option><option value="LESSON">강습</option><option value="FRIENDLY_MATCH">친선 경기</option><option value="TOURNAMENT">대회</option><option value="ETC">기타</option></select></label>
       <label>시작<input type="datetime-local" value={startAt} onChange={e => setStartAt(e.target.value)} required /></label>
       <label>종료<input type="datetime-local" value={endAt} onChange={e => setEndAt(e.target.value)} required /></label>
-      <label>구장<input value={venueText} onChange={e => setVenueText(e.target.value)} placeholder="구장명 또는 주소" /></label>
+      <label>구장<select value={venue} onChange={e => setVenue(e.target.value as (typeof venues)[number])}>{venues.map(item => <option value={item} key={item}>{item}</option>)}</select></label>
+      {venue === "기타" && <label>기타 구장<input value={customVenue} onChange={e => setCustomVenue(e.target.value)} placeholder="구장명 또는 주소를 입력해주세요" required /></label>}
       <label>설명<textarea value={description} onChange={e => setDescription(e.target.value)} /></label>
       <label className="check"><input type="checkbox" checked={official} onChange={e => setOfficial(e.target.checked)} /> 공식 출석 일정</label>
       <label className="check"><input type="checkbox" checked={lesson} onChange={e => setLesson(e.target.checked)} /> 강습 보너스 적용</label>
@@ -59,4 +69,8 @@ export default function NewEventPage() {
       <Link className="secondary-button" href="/calendar">취소</Link>
     </form>
   </main>;
+}
+
+export default function NewEventPage() {
+  return <Suspense fallback={<main><p>일정 등록 화면을 불러오는 중…</p></main>}><NewEventForm /></Suspense>;
 }

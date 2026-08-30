@@ -14,6 +14,10 @@ export default function CalendarPage() {
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
 
+  function registrationDate(day: number): string {
+    return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
   useEffect(() => {
     const from = new Date(year, month, 1).toISOString();
     const to = new Date(year, month + 1, 1).toISOString();
@@ -32,7 +36,8 @@ export default function CalendarPage() {
   }, [month, year]);
 
   return <main>
-    <header className="page-heading"><div><p>{year}년 {month + 1}월</p><h1>캘린더</h1></div><Link className="button compact" href="/events/new">일정 등록</Link></header>
+    <header className="page-heading"><div><p>{year}년 {month + 1}월</p><h1>캘린더</h1></div></header>
+    <p className="calendar-guide">일정을 등록할 날짜를 눌러주세요.</p>
     <div className="month-controls"><button onClick={() => setCursor(new Date(year, month - 1, 1))}>이전</button><button onClick={() => setCursor(new Date())}>오늘</button><button onClick={() => setCursor(new Date(year, month + 1, 1))}>다음</button></div>
     {error && <p className="error">{error}</p>}
     <div className="calendar">
@@ -40,8 +45,9 @@ export default function CalendarPage() {
         if (day === null) return <span key={`blank-${index}`} />;
         const dayEvents = events.filter(item => new Date(item.start_at).getDate() === day);
         return <div className={dayEvents.length ? "scheduled" : ""} key={day}>
+          <button className="calendar-day-button" aria-label={`${registrationDate(day)} 일정 등록`} onClick={() => router.push(`/events/new?date=${registrationDate(day)}`)} />
           <b>{day}</b>
-          {dayEvents.map(item => <Link href={`/events/${item.id}`} key={item.id}>{item.title}</Link>)}
+          {dayEvents.map(item => <Link className="calendar-event" href={`/events/${item.id}`} key={item.id}>{item.title}</Link>)}
         </div>;
       })}
     </div>
