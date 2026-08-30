@@ -120,35 +120,31 @@ PWA로 구현하면:
 
 # 5. 사용자 및 권한 설계
 
-최소 권한은 다음 세 단계가 적합하다.
+시스템 권한과 동호회 직책을 분리한다. 시스템 권한은 접근 제어용이며, 감독·코치·주장·부주장·총무처럼 임기가 있거나 변경될 수 있는 직책은 별도 이력으로 관리한다.
 
 ## ADMIN
 
-- 모든 데이터 관리
-- 회원 등록/수정
-- 이벤트 생성/삭제
-- 출석 확정
-- 얼굴 등록 승인
-- 출석왕 정책 변경
-- 당번 통계 관리
+- 모든 데이터 및 시스템 설정 관리
+- 회원·계정 생성, 비활성화, 권한 변경, 운영진 직책 임명
+- 모든 이벤트 수정·삭제, 공식 출석 확정, 얼굴 등록 승인, 출석왕 정책 변경
 
-## MANAGER
+## OPERATOR
 
-- 일정 등록/수정
-- 출석 수정/확정
-- 사진 등록
-- 조끼/물 당번 기록
-- 통계 조회
+- 운영진 역할. 감독·코치·주장·부주장·총무에게 부여한다.
+- 회원 추가·수정, 일정 생성 및 모든 일정 수정·삭제, 사진 등록
+- 공식 출석 수정·확정, 조끼/물 사전 당번 지정·변경, 운영 통계 조회
 
 ## MEMBER
 
-- 일정 조회
-- 본인 출석 기록 조회
-- 본인 통계 확인
+- 일정 생성, 본인이 만든 일정 수정·삭제, 일정 조회
+- 사진 등록, 본인 출석 기록·통계 확인
+- 일정 상세에서 조끼·물 실제 수행자를 기록·수정. 사전 당번 배정은 변경할 수 없다.
 - 참석 예정 여부 입력(추가 기능)
 - 개인정보/얼굴 인식 동의 관리
 
-필요하면 `COACH` 역할을 별도로 만들어 출석률 집계에서 제외할 수 있다.
+직책은 `DIRECTOR`, `COACH`, `CAPTAIN`, `VICE_CAPTAIN`, `TREASURER`로 관리한다. 주장·부주장·총무의 연간 교체는 기존 직책 행에 종료일을 기록하고 새 직책 행을 추가한다. 감독·코치를 출석률·출석왕에서 제외할지는 별도 설정으로 관리한다.
+
+회원 가입은 공개하지 않는다. `ADMIN`이 회원과 계정을 생성한 뒤 임시 비밀번호 또는 일회용 초대 링크를 전달하고, 최초 로그인 시 비밀번호 변경을 요구한다. 탈퇴·휴면은 계정을 즉시 삭제하지 않고 비활성화해 출석·당번 이력을 보존한다.
 
 ---
 
@@ -163,7 +159,7 @@ members
 - id UUID PK
 - name
 - nickname
-- role
+- system_role: ADMIN | OPERATOR | MEMBER
 - status
 - joined_at
 - birth_year nullable
@@ -174,6 +170,39 @@ members
 ```
 
 `exclude_from_attendance_rate=true`를 감독/코치 등에 적용하면 월간 출석률 계산에서 제외할 수 있다.
+
+## 6.1.1 member_positions
+
+동호회 직책 및 임기 이력. 시스템 권한과 분리한다.
+
+```text
+member_positions
+- id UUID PK
+- member_id FK
+- position: DIRECTOR | COACH | CAPTAIN | VICE_CAPTAIN | TREASURER
+- started_at
+- ended_at nullable
+- assigned_by FK
+- created_at
+```
+
+## 6.1.2 accounts
+
+관리자가 발급하는 로그인 계정.
+
+```text
+accounts
+- id UUID PK
+- member_id FK UNIQUE
+- login_id UNIQUE
+- password_hash
+- must_change_password boolean
+- status: ACTIVE | INACTIVE
+- invited_at nullable
+- last_login_at nullable
+- created_at
+- updated_at
+```
 
 ---
 
@@ -371,10 +400,10 @@ WATER / 물
 
 ---
 
-## 6.9 event_duties
+## 6.9 event_duty_assignments
 
 ```text
-event_duties
+event_duty_assignments
 - id
 - event_id
 - duty_type_id
@@ -385,7 +414,30 @@ event_duties
 UNIQUE(event_id, duty_type_id, member_id)
 ```
 
-개인별 횟수는 저장된 숫자를 증가시키기보다 이 테이블의 `COUNT(*)`로 계산한다. 이렇게 해야 수정/취소 시 통계가 자동으로 정확해진다.
+한 이벤트의 조끼·물 역할에 여러 명을 배정할 수 있다. 사전 당번 배정은 `ADMIN`과 `OPERATOR`만 변경할 수 있다.
+
+## 6.10 event_duty_fulfillments
+
+실제로 조끼·물을 준비한 회원 기록. 사전 당번과 독립적으로, 모든 회원이 일정 상세에서 추가·수정할 수 있다.
+
+```text
+event_duty_fulfillments
+- id
+- event_id
+- duty_type_id
+- member_id
+- recorded_by
+- recorded_at
+- updated_at
+
+UNIQUE(event_id, duty_type_id, member_id)
+```
+
+UI에서는 사전 당번 칩을 누르면 해당 회원을 실제 수행자로 빠르게 추가하며, `기타 멤버 추가`에서 당번이 아닌 회원도 검색해 추가한다. 개인별 누적값은 컬럼으로 저장하지 않고 다음 원천 기록을 집계한다.
+
+- 배정 횟수: `event_duty_assignments`
+- 실제 수행 횟수: `event_duty_fulfillments`
+- 대타 수행 횟수: 실제 수행자이면서 같은 이벤트·역할의 사전 배정자가 아닌 기록
 
 ---
 
@@ -650,19 +702,29 @@ OO 풋살장
 
 초기에는 자동 배정까지 하지 않고 기록/통계만 구현하는 것을 권장한다.
 
-MVP:
+MVP에서는 사전 배정과 실제 수행 기록을 함께 제공한다.
 
 ```text
-이벤트 상세 → 조끼 담당 선택 → 물 담당 선택
+조끼
+당번: [김OO] [박OO]          # OPERATOR가 여러 명 배정
+실제 준비: 김OO
+[+ 기타 멤버 추가]
+
+물
+당번: [이OO]
+실제 준비: 최OO              # 당번이 아닌 대타도 기록 가능
+[+ 기타 멤버 추가]
 ```
+
+당번 칩을 누르면 실제 준비 목록에 추가·제거할 수 있다. 기타 멤버 선택은 당번이 아닌 회원의 자율 수행을 기록한다.
 
 통계:
 
 ```text
-회원       조끼      물
-김OO       3         1
-박OO       1         3
-이OO       2         2
+회원       조끼 배정 / 수행 / 대타       물 배정 / 수행 / 대타
+김OO       3 / 2 / 0                    1 / 1 / 0
+박OO       1 / 1 / 0                    3 / 2 / 0
+이OO       0 / 1 / 1                    2 / 2 / 0
 ```
 
 후속 버전에서는 `출석 예정 + 최근 당번 횟수 최소` 조건으로 추천 후보를 제시할 수 있다.
@@ -841,4 +903,3 @@ Face Recognition Service
 - Heja — Schedule, RSVP, Attendance Stats 기능 문서
 - SportEasy — Calendar, Attendance, Task Management 기능 문서
 - 개인정보보호위원회 — 「생체정보 보호 안내서」(2024.12.)
-
