@@ -60,8 +60,10 @@ export default function CalendarPage() {
         const daySpecials = specialDays.filter(item => item.date === dateKey);
         const weekday = new Date(year, month, day).getDay();
         const classes = [dayEvents.length ? "scheduled" : "", weekday === 0 ? "sunday" : "", weekday === 6 ? "saturday" : "", daySpecials.some(item => item.kind === "HOLIDAY") ? "holiday" : ""].filter(Boolean).join(" ");
+        const dateDestination = dayEvents.length ? `/events/${dayEvents[0].id}` : `/events/new?date=${registrationDate(day)}`;
+        const dateActionLabel = dayEvents.length ? "일정 상세" : "일정 등록";
         return <div className={classes} key={day}>
-          <button className="calendar-day-button" aria-label={`${registrationDate(day)} 일정 등록`} onClick={() => router.push(`/events/new?date=${registrationDate(day)}`)} />
+          <button className="calendar-day-button" aria-label={`${registrationDate(day)} ${dateActionLabel}`} onClick={() => router.push(dateDestination)} />
           <b>{day}</b>
           {daySpecials.map(item => <span className={item.kind === "HOLIDAY" ? "holiday-label" : "family-label"} key={item.kind}>{item.label}</span>)}
           {dayEvents.map(item => <Link className="calendar-event" href={`/events/${item.id}`} key={item.id}>{item.title}</Link>)}
