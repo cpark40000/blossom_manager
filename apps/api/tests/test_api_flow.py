@@ -126,6 +126,7 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
             },
         )
         assert created.status_code == 201
+        assert created.json()["start_at"] == "2026-09-02T11:00:00Z"
         event_id = created.json()["id"]
 
         duplicate = client.post(

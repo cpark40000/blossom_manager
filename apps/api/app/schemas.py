@@ -1,6 +1,6 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models import AttendanceStatus, DutyType, EventStatus, EventType, MemberStatus, Position, SystemRole
 
@@ -99,6 +99,13 @@ class EventCreate(BaseModel):
     is_official_attendance: bool = False
     lesson_enabled: bool = False
 
+    @field_validator("start_at", "end_at")
+    @classmethod
+    def normalize_datetime(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
     @model_validator(mode="after")
     def validate_time_range(self):
         if self.end_at <= self.start_at:
@@ -117,6 +124,15 @@ class EventUpdate(BaseModel):
     is_official_attendance: bool | None = None
     lesson_enabled: bool | None = None
     status: EventStatus | None = None
+
+    @field_validator("start_at", "end_at")
+    @classmethod
+    def normalize_datetime(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
 
 
 class EventResponse(EventCreate):
