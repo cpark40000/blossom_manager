@@ -152,8 +152,19 @@ def delete_event(event_id: str, actor: Member = Depends(current_member), session
 
 
 @app.get("/events/{event_id}/attendance")
-def get_attendance(event_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[AttendanceRecord]:
-    return list(session.scalars(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id)))
+def get_attendance(event_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[dict[str, str | None]]:
+    records = session.scalars(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id))
+    return [
+        {
+            "id": record.id,
+            "event_id": record.event_id,
+            "member_id": record.member_id,
+            "status": record.status.value,
+            "source": record.source.value,
+            "confirmed_by": record.confirmed_by,
+        }
+        for record in records
+    ]
 
 
 @app.put("/events/{event_id}/attendance")
