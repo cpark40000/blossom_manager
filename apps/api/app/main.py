@@ -1,15 +1,17 @@
 from collections.abc import Generator
 from datetime import datetime
+from pathlib import Path
+from uuid import uuid4
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import Account, AccountStatus, AttendanceRecord, Event, EventDutyAssignment, EventDutyFulfillment, Member, SystemRole, Venue
+from app.models import Account, AccountStatus, AttendanceRecord, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole, Venue
 from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
@@ -189,6 +191,23 @@ def add_duty_fulfillment(event_id: str, payload: DutyFulfillmentCreate, actor: M
         session.rollback()
         raise HTTPException(status_code=409, detail="fulfillment already recorded") from error
     return {"id": fulfillment.id}
+
+
+@app.post("/events/{event_id}/photos", status_code=status.HTTP_201_CREATED)
+async def upload_event_photo(event_id: str, file: UploadFile = File(...), actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> dict[str, str]:
+    if session.get(Event, event_id) is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(status_code=415, detail="image files only")
+    suffix = Path(file.filename or "photo.jpg").suffix or ".jpg"
+    key = f"{event_id}/{uuid4()}{suffix.lower()}"
+    destination = Path("uploads") / key
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(await file.read())
+    photo = EventPhoto(event_id=event_id, storage_key=key, uploaded_by=actor.id)
+    session.add(photo)
+    session.commit()
+    return {"id": photo.id, "storage_key": key}
 
 
 @app.get("/statistics/attendance")

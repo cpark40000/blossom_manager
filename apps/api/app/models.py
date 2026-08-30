@@ -203,3 +203,11 @@ class AttendanceAward(Timestamped, Base):
     policy_snapshot_json: Mapped[str] = mapped_column(Text, nullable=False)
 
     __table_args__ = (UniqueConstraint("award_month", "member_id", name="uq_award_month_member"),)
+
+
+class EventPhoto(Timestamped, Base):
+    __tablename__ = "event_photos"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    event_id: Mapped[str] = mapped_column(ForeignKey("events.id"), nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
+    uploaded_by: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
