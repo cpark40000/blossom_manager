@@ -22,6 +22,13 @@ services:
       DATABASE_URL: postgresql+psycopg://blossom:${POSTGRES_PASSWORD}@postgres:5432/blossom
       AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-}
+      STORAGE_REGION: ${STORAGE_REGION:-ap-northeast-2}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-}
+      MAX_PHOTO_BYTES: ${MAX_PHOTO_BYTES:-10485760}
     volumes:
       - blossom_uploads:/app/uploads
     ports:

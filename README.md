@@ -77,4 +77,6 @@ npm run dev
 
 운영 환경은 `.env.example`을 참고해 `POSTGRES_PASSWORD`, 32자 이상의 `AUTH_SECRET`, 실제 Web 주소에 맞는 `CORS_ORIGINS`를 설정한 뒤 `docker compose up -d --build`로 실행한다. 운영 모드에서는 기본 개발 비밀키로 API가 시작되지 않는다.
 
+사진 저장은 기본적으로 로컬 `uploads`를 사용한다. 운영에서는 `STORAGE_BACKEND=s3`로 바꾸고 S3 또는 Supabase S3 호환 Storage의 `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_REGION`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`를 설정한다. 사진은 최대 10MB로 제한되며, 조회는 로그인한 회원에게만 로컬 파일 또는 5분짜리 서명 URL로 제공된다.
+
 로컬 PostgreSQL은 `docker compose -f docker-compose.dev.yml up -d`로 실행할 수 있다. 실제 비밀값은 `.env`에만 넣고 커밋하지 않는다.

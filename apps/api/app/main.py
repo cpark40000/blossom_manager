@@ -2,24 +2,25 @@ from collections.abc import Generator
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 import json
-from pathlib import Path
 from uuid import uuid4
 
 import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.config import cors_origins
+from app.config import cors_origins, max_photo_bytes
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
 from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
+from app.storage import photo_storage
 
 app = FastAPI(title="Blossom Manager API", version="0.1.0")
 app.add_middleware(
@@ -303,11 +304,14 @@ async def upload_event_photo(event_id: str, file: UploadFile = File(...), actor:
         raise HTTPException(status_code=404, detail="event not found")
     if not (file.content_type or "").startswith("image/"):
         raise HTTPException(status_code=415, detail="image files only")
-    suffix = Path(file.filename or "photo.jpg").suffix or ".jpg"
-    key = f"{event_id}/{uuid4()}{suffix.lower()}"
-    destination = Path("uploads") / key
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_bytes(await file.read())
+    suffix = (file.filename or "photo.jpg").rsplit(".", 1)[-1].lower()
+    suffix = suffix if suffix in {"jpg", "jpeg", "png", "webp", "heic"} else "jpg"
+    key = f"{event_id}/{uuid4()}.{suffix}"
+    limit = max_photo_bytes()
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(status_code=413, detail=f"photo exceeds {limit} byte limit")
+    photo_storage().put(key, content, file.content_type or "image/jpeg")
     photo = EventPhoto(event_id=event_id, storage_key=key, uploaded_by=actor.id)
     session.add(photo)
     session.commit()
@@ -319,6 +323,21 @@ def list_event_photos(event_id: str, _: Member = Depends(current_member), sessio
     if session.get(Event, event_id) is None:
         raise HTTPException(status_code=404, detail="event not found")
     return list(session.scalars(select(EventPhoto).where(EventPhoto.event_id == event_id).order_by(EventPhoto.created_at.desc())))
+
+
+@app.get("/photos/{photo_id}/content")
+def get_photo_content(photo_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)):
+    photo = session.get(EventPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="photo not found")
+    storage = photo_storage()
+    local_path = storage.local_path(photo.storage_key)
+    if local_path is not None:
+        return FileResponse(local_path)
+    url = storage.signed_url(photo.storage_key)
+    if url is None:
+        raise HTTPException(status_code=404, detail="photo content not found")
+    return RedirectResponse(url, status_code=307)
 
 
 @app.get("/statistics/attendance")

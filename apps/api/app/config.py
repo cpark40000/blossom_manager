@@ -20,3 +20,7 @@ def auth_secret() -> str:
 def cors_origins() -> list[str]:
     configured = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
     return [origin.strip() for origin in configured.split(",") if origin.strip()]
+
+
+def max_photo_bytes() -> int:
+    return int(os.getenv("MAX_PHOTO_BYTES", str(10 * 1024 * 1024)))
