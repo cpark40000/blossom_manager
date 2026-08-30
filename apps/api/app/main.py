@@ -12,6 +12,7 @@ from app.database import SessionLocal
 from app.models import Account, AccountStatus, AttendanceRecord, Event, EventDutyAssignment, EventDutyFulfillment, Member, SystemRole
 from app.schemas import AttendanceBatch, DutyFulfillmentCreate, DutyMembers, EventCreate, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, TokenResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
+from app.statistics import calculate_attendance_rate
 
 app = FastAPI(title="Blossom Manager API", version="0.1.0")
 bearer = HTTPBearer()
@@ -163,3 +164,18 @@ def add_duty_fulfillment(event_id: str, payload: DutyFulfillmentCreate, actor: M
         session.rollback()
         raise HTTPException(status_code=409, detail="fulfillment already recorded") from error
     return {"id": fulfillment.id}
+
+
+@app.get("/statistics/attendance")
+def attendance_statistics(year: int, month: int, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[dict[str, object]]:
+    from datetime import timezone
+    start = datetime(year, month, 1, tzinfo=timezone.utc)
+    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=timezone.utc)
+    events = list(session.scalars(select(Event).where(Event.start_at >= start, Event.start_at < end)))
+    records = list(session.scalars(select(AttendanceRecord)))
+    result = []
+    for member in session.scalars(select(Member)):
+        member_records = {record.event_id: record.status for record in records if record.member_id == member.id}
+        rate = calculate_attendance_rate(member.joined_at, member.exclude_from_attendance_rate, [(event.id, event.start_at.date(), event.is_official_attendance, event.status) for event in events], member_records)
+        result.append({"member_id": member.id, "eligible_events": rate.eligible_events, "attended_events": rate.attended_events, "attendance_rate": rate.rate})
+    return result
