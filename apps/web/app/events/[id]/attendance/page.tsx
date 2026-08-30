@@ -23,8 +23,10 @@ export default function ManualAttendancePage() {
       if (!(["ADMIN", "OPERATOR"] as string[]).includes(session.member.system_role)) {
         setMessage("관리자 또는 운영진만 출석을 확정할 수 있습니다."); return;
       }
-      const eventDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(loadedEvent.start_at));
-      setEvent(loadedEvent); setMembers(loadedMembers.filter(member => member.status === "ACTIVE" && member.joined_at <= eventDate));
+      const eligibleMembers = loadedMembers
+        .filter(member => member.status === "ACTIVE")
+        .sort((left, right) => left.name.localeCompare(right.name, "ko"));
+      setEvent(loadedEvent); setMembers(eligibleMembers);
       setSelected(records.filter(record => record.status === "PRESENT").map(record => record.member_id));
     }).catch(reason => {
       if (reason instanceof ApiError && reason.status === 401) router.replace("/login");
