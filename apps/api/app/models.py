@@ -49,6 +49,24 @@ class EventStatus(StrEnum):
     COMPLETED = "COMPLETED"
 
 
+class AttendanceStatus(StrEnum):
+    PRESENT = "PRESENT"
+    ABSENT = "ABSENT"
+    LATE = "LATE"
+    EXCUSED = "EXCUSED"
+    UNKNOWN = "UNKNOWN"
+
+
+class AttendanceSource(StrEnum):
+    MANUAL = "MANUAL"
+    FACE_REVIEW = "FACE_REVIEW"
+
+
+class DutyType(StrEnum):
+    VEST = "VEST"
+    WATER = "WATER"
+
+
 def uuid_string() -> str:
     return str(uuid4())
 
@@ -126,3 +144,41 @@ class Event(Timestamped, Base):
     created_by: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
 
     __table_args__ = (UniqueConstraint("title", "start_at", name="uq_events_title_start_at"),)
+
+
+class AttendanceRecord(Timestamped, Base):
+    __tablename__ = "attendance_records"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    event_id: Mapped[str] = mapped_column(ForeignKey("events.id"), nullable=False)
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+    status: Mapped[AttendanceStatus] = mapped_column(Enum(AttendanceStatus), nullable=False)
+    source: Mapped[AttendanceSource] = mapped_column(Enum(AttendanceSource), default=AttendanceSource.MANUAL)
+    confirmed_by: Mapped[str | None] = mapped_column(ForeignKey("members.id"))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (UniqueConstraint("event_id", "member_id", name="uq_attendance_event_member"),)
+
+
+class EventDutyAssignment(Timestamped, Base):
+    __tablename__ = "event_duty_assignments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    event_id: Mapped[str] = mapped_column(ForeignKey("events.id"), nullable=False)
+    duty_type: Mapped[DutyType] = mapped_column(Enum(DutyType), nullable=False)
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+    assigned_by: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+
+    __table_args__ = (UniqueConstraint("event_id", "duty_type", "member_id", name="uq_assignment_event_duty_member"),)
+
+
+class EventDutyFulfillment(Timestamped, Base):
+    __tablename__ = "event_duty_fulfillments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    event_id: Mapped[str] = mapped_column(ForeignKey("events.id"), nullable=False)
+    duty_type: Mapped[DutyType] = mapped_column(Enum(DutyType), nullable=False)
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+    recorded_by: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+
+    __table_args__ = (UniqueConstraint("event_id", "duty_type", "member_id", name="uq_fulfillment_event_duty_member"),)
