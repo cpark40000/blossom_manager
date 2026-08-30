@@ -266,6 +266,37 @@ def test_protected_api_requires_login() -> None:
         session.close()
 
 
+def test_member_can_replace_temporary_password() -> None:
+    client, session = make_client()
+    try:
+        member = add_account(session, name="신규 회원", nickname="신규", login_id="new-member", role=SystemRole.MEMBER)
+        account = session.scalar(select(Account).where(Account.member_id == member.id))
+        assert account is not None
+        account.must_change_password = True
+        session.commit()
+        headers = auth_headers(client, "new-member")
+
+        wrong = client.post(
+            "/auth/change-password",
+            headers=headers,
+            json={"current_password": "wrong-password", "new_password": "new-password123"},
+        )
+        assert wrong.status_code == 400
+        changed = client.post(
+            "/auth/change-password",
+            headers=headers,
+            json={"current_password": "password123", "new_password": "new-password123"},
+        )
+        assert changed.status_code == 204
+        session.refresh(account)
+        assert account.must_change_password is False
+        assert client.post("/auth/login", json={"login_id": "new-member", "password": "password123"}).status_code == 401
+        assert client.post("/auth/login", json={"login_id": "new-member", "password": "new-password123"}).status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
 def test_photo_upload_is_limited_and_content_is_operator_only(tmp_path, monkeypatch) -> None:
     client, session = make_client()
     try:

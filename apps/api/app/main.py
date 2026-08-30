@@ -17,7 +17,7 @@ from app.database import SessionLocal
 from app.config import cors_origins, max_photo_bytes
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
-from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
@@ -101,6 +101,18 @@ def login(payload: LoginRequest, session: Session = Depends(get_session)) -> Tok
 @app.get("/auth/me", response_model=SessionResponse)
 def get_session_member(member: Member = Depends(current_member)) -> SessionResponse:
     return SessionResponse(member=MemberResponse.model_validate(member))
+
+
+@app.post("/auth/change-password", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(payload: PasswordChange, member: Member = Depends(current_member), session: Session = Depends(get_session)) -> None:
+    account = session.scalar(select(Account).where(Account.member_id == member.id))
+    if account is None or not verify_password(payload.current_password, account.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="current password is incorrect")
+    if verify_password(payload.new_password, account.password_hash):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="new password must be different")
+    account.password_hash = hash_password(payload.new_password)
+    account.must_change_password = False
+    session.commit()
 
 
 @app.get("/members", response_model=list[MemberResponse])

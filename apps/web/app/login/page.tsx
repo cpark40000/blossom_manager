@@ -23,7 +23,7 @@ export default function LoginPage() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail ?? "로그인에 실패했습니다.");
       setToken(body.access_token);
-      router.replace("/calendar");
+      router.replace(body.must_change_password ? "/change-password" : "/calendar");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "API 서버 연결을 확인해주세요.");
     } finally { setLoading(false); }
