@@ -275,6 +275,7 @@ def test_member_can_replace_temporary_password() -> None:
         account.must_change_password = True
         session.commit()
         headers = auth_headers(client, "new-member")
+        assert client.get("/events", headers=headers).status_code == 403
 
         wrong = client.post(
             "/auth/change-password",
@@ -290,6 +291,7 @@ def test_member_can_replace_temporary_password() -> None:
         assert changed.status_code == 204
         session.refresh(account)
         assert account.must_change_password is False
+        assert client.get("/events", headers=headers).status_code == 200
         assert client.post("/auth/login", json={"login_id": "new-member", "password": "password123"}).status_code == 401
         assert client.post("/auth/login", json={"login_id": "new-member", "password": "new-password123"}).status_code == 200
     finally:

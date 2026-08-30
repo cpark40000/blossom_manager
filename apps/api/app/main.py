@@ -5,7 +5,7 @@ import json
 from uuid import uuid4
 
 import jwt
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -44,6 +44,7 @@ def get_session() -> Generator[Session, None, None]:
 
 
 def current_member(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer), session: Session = Depends(get_session)
 ) -> Member:
     if credentials is None:
@@ -55,6 +56,11 @@ def current_member(
     member = session.get(Member, member_id)
     if member is None or member.status.value != "ACTIVE":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="inactive or missing member")
+    account = session.scalar(select(Account).where(Account.member_id == member.id))
+    if account is None or account.status != AccountStatus.ACTIVE:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="inactive or missing account")
+    if account.must_change_password and request.url.path not in {"/auth/change-password", "/auth/me"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="password change required")
     return member
 
 
