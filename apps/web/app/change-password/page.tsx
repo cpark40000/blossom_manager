@@ -24,7 +24,7 @@ export default function ChangePasswordPage() {
   }
 
   return <main className="auth-page"><header><p>계정 보호</p><h1>비밀번호 변경</h1></header>
-    <section className="card"><p>관리자가 발급한 임시 비밀번호를 본인만 아는 비밀번호로 변경해주세요.</p></section>
+    <section className="card"><p>원하는 경우 초기 비밀번호를 본인만 아는 8자 이상의 비밀번호로 변경할 수 있습니다.</p></section>
     <form className="card form" onSubmit={submit}>
       <label>현재 비밀번호<input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} required /></label>
       <label>새 비밀번호<input type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={event => setNewPassword(event.target.value)} required /></label>

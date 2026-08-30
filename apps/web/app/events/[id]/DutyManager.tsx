@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiFetch, Member, Role } from "../../lib/api";
+import { apiFetch, Member, memberDisplayName, Role } from "../../lib/api";
 
 type DutyType = "VEST" | "WATER";
 type DutyRecord = { id: string; duty_type: DutyType; member_id: string; recorded_by?: string };
@@ -47,13 +47,13 @@ export default function DutyManager({ eventId, members, role }: { eventId: strin
       const fulfilled = overview.fulfillments.filter(item => item.duty_type === type).map(item => item.member_id);
       const others = members.filter(member => !assigned.includes(member.id));
       return <div className="duty-card" key={type}><h3>{labels[type]} 당번</h3>
-        {canAssign && <details><summary>사전 당번 지정 ({draft[type].length}명)</summary><div className="member-checks">{members.map(member => <label key={member.id}><input type="checkbox" checked={draft[type].includes(member.id)} onChange={e => setDraft(current => ({ ...current, [type]: e.target.checked ? [...current[type], member.id] : current[type].filter(id => id !== member.id) }))} />{member.nickname}</label>)}</div><button className="small-button" onClick={() => saveAssignments(type)}>배정 저장</button></details>}
+        {canAssign && <details><summary>사전 당번 지정 ({draft[type].length}명)</summary><div className="member-checks">{members.map(member => <label key={member.id}><input type="checkbox" checked={draft[type].includes(member.id)} onChange={e => setDraft(current => ({ ...current, [type]: e.target.checked ? [...current[type], member.id] : current[type].filter(id => id !== member.id) }))} />{memberDisplayName(member)}</label>)}</div><button className="small-button" onClick={() => saveAssignments(type)}>배정 저장</button></details>}
         <p className="duty-label">실제 수행자</p><div className="chips">{assigned.length ? assigned.map(memberId => {
           const member = members.find(item => item.id === memberId); const done = fulfilled.includes(memberId);
-          return <button className={done ? "done" : ""} onClick={() => toggleFulfillment(type, memberId)} key={memberId}>{done ? "✓ " : ""}{member?.nickname ?? "회원"}</button>;
+          return <button className={done ? "done" : ""} onClick={() => toggleFulfillment(type, memberId)} key={memberId}>{done ? "✓ " : ""}{member ? memberDisplayName(member) : "회원"}</button>;
         }) : <span className="muted">지정된 당번 없음</span>}</div>
-        <div className="substitute-row"><select value={substitute[type]} onChange={e => setSubstitute(current => ({ ...current, [type]: e.target.value }))}><option value="">기타 수행자(대타) 선택</option>{others.map(member => <option value={member.id} key={member.id}>{member.nickname}</option>)}</select><button disabled={!substitute[type]} onClick={() => toggleFulfillment(type, substitute[type])}>기록</button></div>
-        {fulfilled.filter(id => !assigned.includes(id)).length > 0 && <p className="substitute-list">대타: {fulfilled.filter(id => !assigned.includes(id)).map(id => members.find(member => member.id === id)?.nickname).join(", ")}</p>}
+        <div className="substitute-row"><select value={substitute[type]} onChange={e => setSubstitute(current => ({ ...current, [type]: e.target.value }))}><option value="">기타 수행자(대타) 선택</option>{others.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}</option>)}</select><button disabled={!substitute[type]} onClick={() => toggleFulfillment(type, substitute[type])}>기록</button></div>
+        {fulfilled.filter(id => !assigned.includes(id)).length > 0 && <p className="substitute-list">대타: {fulfilled.filter(id => !assigned.includes(id)).map(id => { const member = members.find(item => item.id === id); return member ? memberDisplayName(member) : "회원"; }).join(", ")}</p>}
       </div>;
     })}
     {message && <p className="notice">{message}</p>}

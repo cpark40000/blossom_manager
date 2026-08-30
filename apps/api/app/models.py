@@ -88,7 +88,7 @@ class Member(Timestamped, Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    nickname: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    nickname: Mapped[str | None] = mapped_column(String(100), unique=True)
     system_role: Mapped[SystemRole] = mapped_column(Enum(SystemRole), default=SystemRole.MEMBER)
     status: Mapped[MemberStatus] = mapped_column(Enum(MemberStatus), default=MemberStatus.ACTIVE)
     joined_at: Mapped[date] = mapped_column(Date, nullable=False)

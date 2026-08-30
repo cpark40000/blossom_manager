@@ -31,7 +31,7 @@ def add_account(
     session: Session,
     *,
     name: str,
-    nickname: str,
+    nickname: str | None,
     login_id: str,
     role: SystemRole,
 ) -> Member:
@@ -91,7 +91,7 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
             headers=headers,
             json={
                 "name": "중복 회원", "nickname": "멤버", "joined_at": "2026-08-01",
-                "login_id": "another-member", "temporary_password": "password123",
+                "login_id": "010-1111-1111",
             },
         )
         assert duplicate_member.status_code == 409
@@ -170,7 +170,7 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
             headers=member_headers,
             json={
                 "name": "권한 상승", "nickname": "권한상승", "joined_at": "2026-08-01",
-                "system_role": "ADMIN", "login_id": "elevation", "temporary_password": "password123",
+                "system_role": "ADMIN", "login_id": "010-2222-2222",
             },
         )
         assert privileged_account.status_code == 403
@@ -294,6 +294,73 @@ def test_member_can_replace_temporary_password() -> None:
         assert client.get("/events", headers=headers).status_code == 200
         assert client.post("/auth/login", json={"login_id": "new-member", "password": "password123"}).status_code == 401
         assert client.post("/auth/login", json={"login_id": "new-member", "password": "new-password123"}).status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
+def test_admin_issues_phone_account_and_member_sets_unique_nickname() -> None:
+    client, session = make_client()
+    try:
+        admin = add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        existing = add_account(session, name="기존 회원", nickname="해바라기", login_id="existing", role=SystemRole.MEMBER)
+        headers = auth_headers(client, "admin")
+
+        issued = client.post(
+            "/members",
+            headers=headers,
+            json={"name": "김블라썸", "login_id": "010-1234-5678"},
+        )
+        assert issued.status_code == 201
+        issued_member = issued.json()
+        assert issued_member["nickname"] is None
+        assert issued_member["joined_at"] == date.today().isoformat()
+
+        second = client.post(
+            "/members",
+            headers=headers,
+            json={"name": "이블라썸", "login_id": "010-8765-4321"},
+        )
+        assert second.status_code == 201
+        assert second.json()["nickname"] is None
+
+        login = client.post("/auth/login", json={"login_id": "01012345678", "password": "1234"})
+        assert login.status_code == 200
+        assert login.json()["must_change_password"] is False
+        member_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        assert client.get("/events", headers=member_headers).status_code == 200
+
+        unavailable = client.get(
+            f"/members/nickname-availability?nickname=해바라기&exclude_member_id={issued_member['id']}",
+            headers=member_headers,
+        )
+        assert unavailable.json() == {"available": False}
+        assert client.patch(
+            f"/members/{issued_member['id']}", headers=member_headers, json={"nickname": "해바라기"}
+        ).status_code == 409
+
+        available = client.get(
+            f"/members/nickname-availability?nickname=블라썸&exclude_member_id={issued_member['id']}",
+            headers=member_headers,
+        )
+        assert available.json() == {"available": True}
+        updated = client.patch(
+            f"/members/{issued_member['id']}", headers=member_headers, json={"nickname": " 블라썸 "}
+        )
+        assert updated.status_code == 200
+        assert updated.json()["nickname"] == "블라썸"
+        assert client.patch(
+            f"/members/{existing.id}", headers=member_headers, json={"nickname": "다른닉네임"}
+        ).status_code == 403
+        assert client.patch(
+            f"/members/{issued_member['id']}", headers=member_headers, json={"name": "이름변경"}
+        ).status_code == 403
+
+        duplicate_phone = client.post(
+            "/members", headers=headers, json={"name": "중복 번호", "login_id": "010 1234 5678"}
+        )
+        assert duplicate_phone.status_code == 409
+        assert admin.id != issued_member["id"]
     finally:
         app.dependency_overrides.clear()
         session.close()

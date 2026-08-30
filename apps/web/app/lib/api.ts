@@ -6,11 +6,15 @@ export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED" | "UNKN
 export type Member = {
   id: string;
   name: string;
-  nickname: string;
+  nickname: string | null;
   system_role: Role;
   status: string;
   joined_at: string;
 };
+
+export function memberDisplayName(member: Pick<Member, "name" | "nickname">): string {
+  return member.nickname ? `${member.name} (${member.nickname})` : member.name;
+}
 
 export type Event = {
   id: string;

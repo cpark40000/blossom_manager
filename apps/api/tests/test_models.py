@@ -30,6 +30,18 @@ def test_member_nickname_is_unique() -> None:
         raise AssertionError("duplicate nicknames must be rejected")
 
 
+def test_multiple_members_can_have_no_nickname() -> None:
+    session = make_session()
+    session.add_all(
+        [
+            Member(name="김신규", nickname=None, joined_at=date(2026, 1, 1)),
+            Member(name="이신규", nickname=None, joined_at=date(2026, 1, 1)),
+        ]
+    )
+    session.commit()
+    assert session.query(Member).count() == 2
+
+
 def test_event_can_be_official_lesson() -> None:
     session = make_session()
     admin = Member(name="관리자", nickname="admin", joined_at=date(2026, 1, 1), system_role=SystemRole.ADMIN)

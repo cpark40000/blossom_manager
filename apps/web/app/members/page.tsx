@@ -2,8 +2,9 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import BottomNav from "../components/BottomNav";
-import { ApiError, apiFetch, Member, Role } from "../lib/api";
+import { ApiError, apiFetch, Member, memberDisplayName, Role } from "../lib/api";
 
 type Position = "DIRECTOR" | "COACH" | "CAPTAIN" | "VICE_CAPTAIN" | "TREASURER";
 type Assignment = { id: string; member_id: string; position: Position; started_at: string; ended_at: string | null };
@@ -15,14 +16,18 @@ export default function MembersPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [positions, setPositions] = useState<Assignment[]>([]);
   const [role, setRole] = useState<Role>("MEMBER");
+  const [me, setMe] = useState<Member | null>(null);
   const [message, setMessage] = useState("");
-  const [form, setForm] = useState({ name: "", nickname: "", login_id: "", temporary_password: "", joined_at: today });
+  const [form, setForm] = useState({ name: "", login_id: "" });
+  const [nickname, setNickname] = useState("");
+  const [nicknameAvailable, setNicknameAvailable] = useState<boolean | null>(null);
   const [positionForm, setPositionForm] = useState<{ member_id: string; position: Position; started_at: string }>({ member_id: "", position: "CAPTAIN", started_at: `${new Date().getFullYear()}-01-01` });
 
   async function load() {
     try {
       const [loadedMembers, loadedPositions, session] = await Promise.all([apiFetch<Member[]>("/members"), apiFetch<Assignment[]>("/positions"), apiFetch<{ member: Member }>("/auth/me")]);
-      setMembers(loadedMembers); setPositions(loadedPositions); setRole(session.member.system_role);
+      setMembers(loadedMembers); setPositions(loadedPositions); setRole(session.member.system_role); setMe(session.member);
+      setNickname(current => current || session.member.nickname || "");
       setPositionForm(current => ({ ...current, member_id: current.member_id || loadedMembers[0]?.id || "" }));
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) router.replace("/login");
@@ -40,9 +45,29 @@ export default function MembersPage() {
     event.preventDefault(); setMessage("");
     try {
       await apiFetch("/members", { method: "POST", body: JSON.stringify({ ...form, system_role: "MEMBER" }) });
-      setForm({ name: "", nickname: "", login_id: "", temporary_password: "", joined_at: today });
-      setMessage("회원 계정을 발급했습니다. 임시 비밀번호를 회원에게 안전하게 전달해주세요."); await load();
+      setForm({ name: "", login_id: "" });
+      setMessage("회원 계정을 발급했습니다. 초기 비밀번호는 1234입니다."); await load();
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "회원 계정을 만들지 못했습니다."); }
+  }
+
+  async function checkNickname() {
+    const normalized = nickname.trim();
+    if (!normalized) { setMessage("사용할 닉네임을 입력해주세요."); setNicknameAvailable(null); return; }
+    try {
+      const result = await apiFetch<{ available: boolean }>(`/members/nickname-availability?nickname=${encodeURIComponent(normalized)}&exclude_member_id=${me?.id ?? ""}`);
+      setNicknameAvailable(result.available);
+      setMessage(result.available ? "사용할 수 있는 닉네임입니다." : "이미 사용 중인 닉네임입니다.");
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "닉네임 중복 여부를 확인하지 못했습니다."); }
+  }
+
+  async function saveNickname(event: FormEvent) {
+    event.preventDefault();
+    if (!me || nicknameAvailable !== true) { setMessage("닉네임 중복 확인을 먼저 해주세요."); return; }
+    try {
+      const updated = await apiFetch<Member>(`/members/${me.id}`, { method: "PATCH", body: JSON.stringify({ nickname: nickname.trim() }) });
+      setMe(updated); setNickname(updated.nickname ?? ""); setNicknameAvailable(null);
+      setMessage("닉네임을 저장했습니다."); await load();
+    } catch (cause) { setNicknameAvailable(null); setMessage(cause instanceof Error ? cause.message : "닉네임을 저장하지 못했습니다."); }
   }
 
   async function assignPosition(event: FormEvent) {
@@ -60,21 +85,25 @@ export default function MembersPage() {
 
   return <main><header><p>계정·직책</p><h1>회원 관리</h1></header>
     {message && <p className="notice">{message}</p>}
+    <details className="management-panel" open={!me?.nickname}><summary>내 닉네임 설정</summary><form className="form" onSubmit={saveNickname}>
+      <p className="muted">활동 내역에는 이름(닉네임)으로 표시됩니다. 닉네임은 다른 회원과 중복될 수 없습니다.</p>
+      <label>닉네임<input maxLength={100} value={nickname} onChange={e => { setNickname(e.target.value); setNicknameAvailable(null); }} /></label>
+      <div className="action-row"><button type="button" className="secondary-action" onClick={checkNickname}>중복 확인</button><button disabled={nicknameAvailable !== true}>닉네임 저장</button></div>
+      <Link className="secondary-button" href="/change-password">비밀번호 변경</Link>
+    </form></details>
     {canManage && <details className="management-panel"><summary>새 회원 계정 발급</summary><form className="form" onSubmit={createMember}>
       <label>이름<input required value={form.name} onChange={e => setForm(current => ({ ...current, name: e.target.value }))} /></label>
-      <label>닉네임<input required value={form.nickname} onChange={e => setForm(current => ({ ...current, nickname: e.target.value }))} /></label>
-      <label>가입일<input type="date" required value={form.joined_at} onChange={e => setForm(current => ({ ...current, joined_at: e.target.value }))} /></label>
-      <label>로그인 아이디<input minLength={3} required value={form.login_id} onChange={e => setForm(current => ({ ...current, login_id: e.target.value }))} /></label>
-      <label>임시 비밀번호<input type="password" minLength={8} required value={form.temporary_password} onChange={e => setForm(current => ({ ...current, temporary_password: e.target.value }))} /></label>
+      <label>휴대폰 번호<input type="tel" inputMode="numeric" autoComplete="tel" placeholder="010-1234-5678" required value={form.login_id} onChange={e => setForm(current => ({ ...current, login_id: e.target.value }))} /></label>
+      <p className="muted">가입일은 발급일로 자동 저장됩니다. 로그인 아이디는 휴대폰 번호이며 초기 비밀번호는 1234입니다.</p>
       <button>계정 발급</button>
     </form></details>}
     {canManage && <details className="management-panel"><summary>운영진 직책 변경</summary><form className="form" onSubmit={assignPosition}>
-      <label>회원<select value={positionForm.member_id} onChange={e => setPositionForm(current => ({ ...current, member_id: e.target.value }))}>{members.map(member => <option value={member.id} key={member.id}>{member.nickname}</option>)}</select></label>
+      <label>회원<select value={positionForm.member_id} onChange={e => setPositionForm(current => ({ ...current, member_id: e.target.value }))}>{members.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}</option>)}</select></label>
       <label>직책<select value={positionForm.position} onChange={e => setPositionForm(current => ({ ...current, position: e.target.value as Position }))}>{Object.entries(positionLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
       <label>적용 시작일<input type="date" value={positionForm.started_at} onChange={e => setPositionForm(current => ({ ...current, started_at: e.target.value }))} /></label>
       <button disabled={!positionForm.member_id}>직책 저장</button>
     </form></details>}
-    <section><h2>회원 {members.length}명</h2><div className="member-list">{members.map(member => <div key={member.id}><div><b>{member.nickname}</b><small>{member.name} · {activePosition[member.id] ? positionLabels[activePosition[member.id]] : "일반 회원"}</small></div>{role === "ADMIN" ? <select value={member.system_role} onChange={e => changeRole(member.id, e.target.value as Role)}><option value="MEMBER">회원</option><option value="OPERATOR">운영진</option><option value="ADMIN">관리자</option></select> : <span>{member.system_role === "OPERATOR" ? "운영진" : member.system_role === "ADMIN" ? "관리자" : "회원"}</span>}</div>)}</div></section>
+    <section><h2>회원 {members.length}명</h2><div className="member-list">{members.map(member => <div key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.nickname ? "" : "닉네임 미설정 · "}{activePosition[member.id] ? positionLabels[activePosition[member.id]] : "일반 회원"}</small></div>{role === "ADMIN" ? <select value={member.system_role} onChange={e => changeRole(member.id, e.target.value as Role)}><option value="MEMBER">회원</option><option value="OPERATOR">운영진</option><option value="ADMIN">관리자</option></select> : <span>{member.system_role === "OPERATOR" ? "운영진" : member.system_role === "ADMIN" ? "관리자" : "회원"}</span>}</div>)}</div></section>
     <BottomNav />
   </main>;
 }

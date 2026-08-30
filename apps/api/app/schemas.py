@@ -9,6 +9,12 @@ class LoginRequest(BaseModel):
     login_id: str
     password: str
 
+    @field_validator("login_id")
+    @classmethod
+    def normalize_login_id(cls, value: str) -> str:
+        compact = "".join(character for character in value if character not in " -()")
+        return compact if compact.isdigit() else value.strip()
+
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -27,11 +33,22 @@ class SessionResponse(BaseModel):
 
 class MemberCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    nickname: str = Field(min_length=1, max_length=100)
-    joined_at: date
+    nickname: str | None = Field(default=None, min_length=1, max_length=100)
     system_role: SystemRole = SystemRole.MEMBER
-    login_id: str = Field(min_length=3, max_length=100)
-    temporary_password: str = Field(min_length=8, max_length=128)
+    login_id: str = Field(min_length=10, max_length=11)
+
+    @field_validator("name", "nickname")
+    @classmethod
+    def trim_member_text(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
+    @field_validator("login_id", mode="before")
+    @classmethod
+    def normalize_phone_login(cls, value: str) -> str:
+        compact = "".join(character for character in value if character not in " -()")
+        if not compact.isdigit() or len(compact) not in {10, 11}:
+            raise ValueError("login_id must be a 10 or 11 digit phone number")
+        return compact
 
 
 class MemberUpdate(BaseModel):
@@ -42,11 +59,21 @@ class MemberUpdate(BaseModel):
     exclude_from_attendance_rate: bool | None = None
     exclude_from_award: bool | None = None
 
+    @field_validator("name", "nickname")
+    @classmethod
+    def trim_member_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("must not be blank")
+        return trimmed
+
 
 class MemberResponse(BaseModel):
     id: str
     name: str
-    nickname: str
+    nickname: str | None
     system_role: SystemRole
     status: MemberStatus
     joined_at: date

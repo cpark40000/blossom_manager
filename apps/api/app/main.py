@@ -25,6 +25,7 @@ from app.storage import photo_storage
 
 app = FastAPI(title="Blossom Manager API", version="0.1.0")
 CLUB_TIMEZONE = ZoneInfo(club_timezone())
+INITIAL_MEMBER_PASSWORD = "1234"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
@@ -144,22 +145,43 @@ def change_password(payload: PasswordChange, member: Member = Depends(current_me
 
 @app.get("/members", response_model=list[MemberResponse])
 def list_members(_: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[Member]:
-    return list(session.scalars(select(Member).order_by(Member.nickname)))
+    return list(session.scalars(select(Member).order_by(Member.name, Member.nickname)))
+
+
+@app.get("/members/nickname-availability")
+def nickname_availability(
+    nickname: str,
+    exclude_member_id: str | None = None,
+    _: Member = Depends(current_member),
+    session: Session = Depends(get_session),
+) -> dict[str, bool]:
+    normalized = nickname.strip()
+    if not normalized:
+        raise HTTPException(status_code=422, detail="nickname must not be blank")
+    statement = select(Member.id).where(Member.nickname == normalized)
+    if exclude_member_id is not None:
+        statement = statement.where(Member.id != exclude_member_id)
+    return {"available": session.scalar(statement) is None}
 
 
 @app.post("/members", response_model=MemberResponse, status_code=status.HTTP_201_CREATED)
 def create_member(payload: MemberCreate, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> Member:
     if payload.system_role != SystemRole.MEMBER and actor.system_role != SystemRole.ADMIN:
         raise HTTPException(status_code=403, detail="only admins can create privileged accounts")
-    member = Member(name=payload.name, nickname=payload.nickname, joined_at=payload.joined_at, system_role=payload.system_role)
+    member = Member(name=payload.name, nickname=payload.nickname, joined_at=date.today(), system_role=payload.system_role)
     try:
         session.add(member)
         session.flush()
-        session.add(Account(member_id=member.id, login_id=payload.login_id, password_hash=hash_password(payload.temporary_password)))
+        session.add(Account(
+            member_id=member.id,
+            login_id=payload.login_id,
+            password_hash=hash_password(INITIAL_MEMBER_PASSWORD),
+            must_change_password=False,
+        ))
         session.commit()
     except IntegrityError as error:
         session.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="nickname or login ID already exists") from error
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="nickname or phone number already exists") from error
     session.refresh(member)
     return member
 
@@ -211,15 +233,24 @@ def close_position(position_id: str, payload: PositionUpdate, _: Member = Depend
 
 
 @app.patch("/members/{member_id}", response_model=MemberResponse)
-def update_member(member_id: str, payload: MemberUpdate, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> Member:
+def update_member(member_id: str, payload: MemberUpdate, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> Member:
     member = session.get(Member, member_id)
     if member is None:
         raise HTTPException(status_code=404, detail="member not found")
+    changed_fields = set(payload.model_dump(exclude_none=True))
+    if actor.system_role == SystemRole.MEMBER and actor.id != member_id:
+        raise HTTPException(status_code=403, detail="members can only update their own nickname")
+    if actor.system_role == SystemRole.MEMBER and changed_fields - {"nickname"}:
+        raise HTTPException(status_code=403, detail="members can only update their own nickname")
     if payload.system_role is not None and actor.system_role != SystemRole.ADMIN:
         raise HTTPException(status_code=403, detail="only admins can change system roles")
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(member, field, value)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="nickname already exists") from error
     session.refresh(member)
     return member
 

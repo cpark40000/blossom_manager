@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ApiError, apiFetch, AttendanceRecord, AttendanceStatus, Event, formatEventDate, Member } from "../../../lib/api";
+import { ApiError, apiFetch, AttendanceRecord, AttendanceStatus, Event, formatEventDate, Member, memberDisplayName } from "../../../lib/api";
 
 const statuses: [AttendanceStatus, string][] = [["PRESENT", "출석"], ["ABSENT", "결석"], ["LATE", "지각"], ["EXCUSED", "사유"]];
 
@@ -34,7 +34,7 @@ export default function ManualAttendancePage() {
     });
   }, [id, router]);
 
-  const visible = useMemo(() => members.filter(member => `${member.name} ${member.nickname}`.toLowerCase().includes(search.toLowerCase())), [members, search]);
+  const visible = useMemo(() => members.filter(member => `${member.name} ${member.nickname ?? ""}`.toLowerCase().includes(search.toLowerCase())), [members, search]);
 
   async function save(confirm: boolean) {
     setSaving(true); setMessage("");
@@ -52,7 +52,7 @@ export default function ManualAttendancePage() {
     <section className="card"><strong>{event.title}</strong><p>아래에서 확정한 기록만 공식 출석과 통계에 반영됩니다.</p></section>
     <input className="search" placeholder="회원 이름 또는 닉네임 검색" value={search} onChange={e => setSearch(e.target.value)} />
     <div className="attendance-list">{visible.map(member => <section className="attendance-row" key={member.id}>
-      <div><b>{member.nickname}</b><small>{member.name}</small></div>
+      <div><b>{memberDisplayName(member)}</b>{!member.nickname && <small>닉네임 미설정</small>}</div>
       <div className="status-buttons">{statuses.map(([value, label]) => <button className={selected[member.id] === value ? "selected" : ""} onClick={() => setSelected(current => ({ ...current, [member.id]: value }))} key={value}>{label}</button>)}</div>
     </section>)}</div>
     {message && <p className="notice">{message}</p>}
