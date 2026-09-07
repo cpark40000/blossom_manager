@@ -1,12 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { ChangeEvent, useEffect, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ApiError, apiFetch, AttendanceRecord, Event, formatEventDate, isFutureEventDate, Member } from "../../lib/api";
 import DutyManager from "./DutyManager";
 
 type Photo = { id: string; storage_key: string; created_at: string };
+const venueOptions = ["나노파크", "H1정문", "H1도로", "H3옥상", "중동", "기타"] as const;
+type VenueOption = (typeof venueOptions)[number];
+type EditForm = {
+  title: string;
+  event_type: string;
+  start_at: string;
+  venue: VenueOption;
+  custom_venue: string;
+  description: string;
+  is_official_attendance: boolean;
+  lesson_enabled: boolean;
+};
+
+function dateTimeLocalValue(value: string): string {
+  const date = new Date(value);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
 
 export default function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -18,6 +36,9 @@ export default function EventDetailPage() {
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [message, setMessage] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState<EditForm | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -58,10 +79,53 @@ export default function EventDetailPage() {
     }
   }
 
+  function beginEdit() {
+    if (!event) return;
+    const venue = venueOptions.includes(event.venue_text as VenueOption) && event.venue_text !== "기타" ? event.venue_text as VenueOption : "기타";
+    setEditForm({
+      title: event.title,
+      event_type: event.event_type,
+      start_at: dateTimeLocalValue(event.start_at),
+      venue,
+      custom_venue: venue === "기타" ? event.venue_text ?? "" : "",
+      description: event.description ?? "",
+      is_official_attendance: event.is_official_attendance,
+      lesson_enabled: event.lesson_enabled,
+    });
+    setMessage("");
+    setEditing(true);
+  }
+
+  async function saveEdit(formEvent: FormEvent) {
+    formEvent.preventDefault();
+    if (!event || !editForm) return;
+    setSavingEdit(true); setMessage("");
+    try {
+      const startAt = new Date(editForm.start_at);
+      const duration = Math.max(new Date(event.end_at).getTime() - new Date(event.start_at).getTime(), 60 * 60 * 1000);
+      const updated = await apiFetch<Event>(`/events/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          title: editForm.title,
+          event_type: editForm.event_type,
+          start_at: startAt.toISOString(),
+          end_at: new Date(startAt.getTime() + duration).toISOString(),
+          venue_text: editForm.venue === "기타" ? editForm.custom_venue.trim() || null : editForm.venue,
+          description: editForm.description.trim() || null,
+          is_official_attendance: editForm.is_official_attendance,
+          lesson_enabled: editForm.lesson_enabled,
+        }),
+      });
+      setEvent(updated); setEditing(false); setEditForm(null);
+    } catch (reason) { setMessage(reason instanceof Error ? reason.message : "일정을 수정하지 못했습니다."); }
+    finally { setSavingEdit(false); }
+  }
+
   if (!event) return <main><p>{message || "일정을 불러오는 중…"}</p></main>;
   const canConfirm = me?.system_role === "ADMIN" || me?.system_role === "OPERATOR";
   const isFutureEvent = isFutureEventDate(event.start_at);
-  const canDelete = me?.id === event.created_by || canConfirm;
+  const canEdit = me?.id === event.created_by || canConfirm;
+  const canDelete = canEdit;
   const attendanceConfirmed = attendance.some(record => record.confirmed_at !== null);
   const attendeeIds = new Set(attendance.filter(record => record.confirmed_at !== null && record.status === "PRESENT").map(record => record.member_id));
   const attendeeNames = members.filter(member => attendeeIds.has(member.id)).sort((left, right) => left.name.localeCompare(right.name, "ko")).map(member => member.name);
@@ -73,6 +137,18 @@ export default function EventDetailPage() {
       <p><b>강습</b><span>{event.lesson_enabled ? "0.5점 보너스" : "해당 없음"}</span></p>
       {event.description && <p><b>메모</b><span>{event.description}</span></p>}
     </section>
+    {canEdit && !editing && <button className="event-edit-button" onClick={beginEdit}>일정 수정</button>}
+    {canEdit && editing && editForm && <form className="card form event-edit-form" onSubmit={saveEdit}>
+      <label>일정명<input required value={editForm.title} onChange={change => setEditForm(current => current && ({ ...current, title: change.target.value }))} /></label>
+      <label>유형<select value={editForm.event_type} onChange={change => setEditForm(current => current && ({ ...current, event_type: change.target.value, lesson_enabled: change.target.value === "LESSON" }))}><option value="TRAINING">훈련</option><option value="LESSON">강습</option><option value="FRIENDLY_MATCH">친선 경기</option><option value="TOURNAMENT">대회</option><option value="ETC">기타</option></select></label>
+      <label>시작 일시<input type="datetime-local" required value={editForm.start_at} onChange={change => setEditForm(current => current && ({ ...current, start_at: change.target.value }))} /></label>
+      <label>구장<select value={editForm.venue} onChange={change => setEditForm(current => current && ({ ...current, venue: change.target.value as VenueOption }))}>{venueOptions.map(venue => <option value={venue} key={venue}>{venue}</option>)}</select></label>
+      {editForm.venue === "기타" && <label>기타 구장<input required value={editForm.custom_venue} onChange={change => setEditForm(current => current && ({ ...current, custom_venue: change.target.value }))} /></label>}
+      <label>메모<textarea value={editForm.description} onChange={change => setEditForm(current => current && ({ ...current, description: change.target.value }))} /></label>
+      <label className="check"><input type="checkbox" checked={editForm.is_official_attendance} onChange={change => setEditForm(current => current && ({ ...current, is_official_attendance: change.target.checked }))} /> 공식 출석 일정</label>
+      <label className="check"><input type="checkbox" checked={editForm.lesson_enabled} onChange={change => setEditForm(current => current && ({ ...current, lesson_enabled: change.target.checked }))} /> 강습 보너스 적용</label>
+      <div className="edit-form-actions"><button type="button" className="edit-cancel-button" onClick={() => { setEditing(false); setEditForm(null); }}>취소</button><button disabled={savingEdit}>{savingEdit ? "저장 중…" : "수정 저장"}</button></div>
+    </form>}
     <section><h2>출석</h2>{attendanceConfirmed ? <div className="card detail-list attendance-summary">
       <p><b>참석 인원</b><span>{attendeeNames.length}명</span></p>
       <p><b>참석자</b><span>{attendeeNames.length ? attendeeNames.join(", ") : "없음"}</span></p>

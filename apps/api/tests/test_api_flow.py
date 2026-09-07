@@ -148,6 +148,7 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
                 "start_at": "2026-09-02T20:00:00+09:00",
                 "end_at": "2026-09-02T22:00:00+09:00",
                 "venue_text": "블라썸 풋살장",
+                "description": "수정 전 메모",
                 "is_official_attendance": True,
                 "lesson_enabled": True,
             },
@@ -161,6 +162,14 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
             EventDutyAssignment.member_id == low_score_member.id,
         ))
         assert automatic_assignment is not None
+        updated = client.patch(
+            f"/events/{event_id}",
+            headers=headers,
+            json={"venue_text": "나노파크", "description": None},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["venue_text"] == "나노파크"
+        assert updated.json()["description"] is None
 
         duplicate = client.post(
             "/events",

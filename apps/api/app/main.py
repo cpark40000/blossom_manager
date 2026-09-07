@@ -388,9 +388,21 @@ def update_event(event_id: str, payload: EventUpdate, actor: Member = Depends(cu
         raise HTTPException(status_code=404, detail="event not found")
     if event.created_by != actor.id and actor.system_role not in (SystemRole.ADMIN, SystemRole.OPERATOR):
         raise HTTPException(status_code=403, detail="cannot edit another member's event")
-    for field, value in payload.model_dump(exclude_none=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    required_fields = {"title", "event_type", "start_at", "end_at", "is_official_attendance", "lesson_enabled", "status"}
+    if any(updates.get(field) is None for field in required_fields & updates.keys()):
+        raise HTTPException(status_code=422, detail="required event fields cannot be null")
+    next_start = updates.get("start_at", event.start_at)
+    next_end = updates.get("end_at", event.end_at)
+    if next_end <= next_start:
+        raise HTTPException(status_code=422, detail="end_at must be after start_at")
+    for field, value in updates.items():
         setattr(event, field, value)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="event with same title and start time already exists") from error
     session.refresh(event)
     return event
 
