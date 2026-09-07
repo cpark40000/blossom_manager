@@ -47,7 +47,7 @@ export default function ManualAttendancePage() {
     try {
       const records = members.map(member => ({ member_id: member.id, status: selected.includes(member.id) ? "PRESENT" : "ABSENT" }));
       await apiFetch(`/events/${id}/attendance`, { method: "PUT", body: JSON.stringify({ confirm: true, records }) });
-      setMessage(`출석자 ${selected.length}명의 공식 출석을 확정했습니다.`);
+      router.replace(`/events/${id}`);
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : "출석을 저장하지 못했습니다."); }
     finally { setSaving(false); }
   }
