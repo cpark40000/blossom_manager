@@ -693,6 +693,19 @@ def build_award_ranking(year: int, month: int, session: Session) -> tuple[list[d
     member_by_id = {member.id: member for member in members}
     ranking = rank_award_candidates(scores)
     top_key = (ranking[0].score, ranking[0].previous_month_score) if ranking else None
+    rank_by_member_id: dict[str, int] = {}
+    tied_keys: set[tuple[float, float]] = set()
+    key_counts: dict[tuple[float, float], int] = {}
+    prior_key: tuple[float, float] | None = None
+    current_rank = 0
+    for index, item in enumerate(ranking):
+        key = (item.score, item.previous_month_score)
+        key_counts[key] = key_counts.get(key, 0) + 1
+        if key != prior_key:
+            current_rank = index + 1
+            prior_key = key
+        rank_by_member_id[item.member_id] = current_rank
+    tied_keys = {key for key, count in key_counts.items() if count > 1}
     ranked_ids = {item.member_id for item in ranking}
     ordered = ranking + [item for item in scores if item.member_id not in ranked_ids]
     return [{
@@ -703,8 +716,9 @@ def build_award_ranking(year: int, month: int, session: Session) -> tuple[list[d
         "eligible": item.eligible,
         "selectable": item.eligible and top_key == (item.score, item.previous_month_score),
         "exclusion_reason": item.exclusion_reason,
-        "rank": index + 1 if item.eligible else None,
-    } for index, item in enumerate(ordered)], prior_winner_ids
+        "rank": rank_by_member_id.get(item.member_id),
+        "is_tied": item.eligible and (item.score, item.previous_month_score) in tied_keys,
+    } for item in ordered], prior_winner_ids
 
 
 @app.get("/awards/attendance")

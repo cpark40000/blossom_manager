@@ -238,6 +238,9 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         candidate = next(item for item in award.json()["candidates"] if item["member_id"] == member.id)
         assert candidate["score"] == 1.5
         assert candidate["selectable"] is True
+        tied_leaders = [item for item in award.json()["candidates"] if item["score"] == 1.5]
+        assert {item["rank"] for item in tied_leaders} == {1}
+        assert all(item["is_tied"] for item in tied_leaders)
         invalid_decision = client.put(
             "/awards/attendance/2026/9",
             headers=headers,
