@@ -9,7 +9,6 @@ import { ApiError, apiFetch, Member, memberDisplayName, MemberStatus, Role } fro
 type Position = "PRESIDENT" | "DIRECTOR" | "COACH" | "CAPTAIN" | "VICE_CAPTAIN" | "TREASURER";
 type DutyType = "VEST" | "WATER";
 type Assignment = { id: string; member_id: string; position: Position; started_at: string; ended_at: string | null };
-type MemberChange = { system_role?: Role; status?: MemberStatus };
 const positionLabels: Record<Position, string> = { PRESIDENT: "회장", DIRECTOR: "감독", COACH: "코치", CAPTAIN: "주장", VICE_CAPTAIN: "부주장", TREASURER: "총무" };
 const dutyLabels: Record<DutyType, string> = { VEST: "조끼", WATER: "물" };
 
@@ -26,9 +25,6 @@ export default function MembersPage() {
   const [nicknameAvailable, setNicknameAvailable] = useState<boolean | null>(null);
   const [positionForm, setPositionForm] = useState<{ member_id: string; position: Position; started_at: string }>({ member_id: "", position: "CAPTAIN", started_at: `${new Date().getFullYear()}-01-01` });
   const [defaultDuties, setDefaultDuties] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
-  const [memberChanges, setMemberChanges] = useState<Record<string, MemberChange>>({});
-  const [savingMembers, setSavingMembers] = useState(false);
-  const [toast, setToast] = useState("");
 
   async function load() {
     try {
@@ -49,11 +45,6 @@ export default function MembersPage() {
     }
   }
   useEffect(() => { load(); }, []);
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 2500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
   const canManage = role === "ADMIN" || role === "OPERATOR";
   const activePosition = useMemo(() => positions.reduce<Record<string, Position>>((result, item) => {
     if ((!item.ended_at || item.ended_at >= today) && !result[item.member_id]) result[item.member_id] = item.position;
@@ -97,37 +88,18 @@ export default function MembersPage() {
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "직책을 변경하지 못했습니다."); }
   }
 
-  function stageMemberChange(memberId: string, change: MemberChange) {
-    const member = members.find(item => item.id === memberId);
-    if (!member) return;
-    setMemberChanges(current => {
-      const nextChange = { ...current[memberId], ...change };
-      if (nextChange.system_role === member.system_role) delete nextChange.system_role;
-      if (nextChange.status === member.status) delete nextChange.status;
-      if (!Object.keys(nextChange).length) {
-        const { [memberId]: _, ...remaining } = current;
-        return remaining;
-      }
-      return { ...current, [memberId]: nextChange };
-    });
+  async function changeRole(memberId: string, systemRole: Role) {
+    setMessage("");
+    try { await apiFetch(`/members/${memberId}`, { method: "PATCH", body: JSON.stringify({ system_role: systemRole }) }); await load(); }
+    catch (cause) { setMessage(cause instanceof Error ? cause.message : "권한을 변경하지 못했습니다."); }
   }
 
-  async function saveMemberChanges() {
-    const changes = Object.entries(memberChanges);
-    if (!changes.length) return;
-    setSavingMembers(true); setMessage(""); setToast("");
+  async function changeStatus(memberId: string, status: MemberStatus) {
+    setMessage("");
     try {
-      const otherChanges = changes.filter(([memberId]) => memberId !== me?.id);
-      await Promise.all(otherChanges.map(([memberId, change]) => apiFetch(`/members/${memberId}`, {
-        method: "PATCH", body: JSON.stringify(change),
-      })));
-      const myChange = changes.find(([memberId]) => memberId === me?.id);
-      if (myChange) await apiFetch(`/members/${myChange[0]}`, { method: "PATCH", body: JSON.stringify(myChange[1]) });
-      setMemberChanges({});
+      await apiFetch(`/members/${memberId}`, { method: "PATCH", body: JSON.stringify({ status }) });
       await load();
-      setToast("회원 변경 사항이 저장되었습니다");
-    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "회원 변경 사항을 저장하지 못했습니다."); }
-    finally { setSavingMembers(false); }
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "회원 상태를 변경하지 못했습니다."); }
   }
 
   async function saveDefaultDuty(dutyType: DutyType) {
@@ -169,13 +141,7 @@ export default function MembersPage() {
         <button className="small-button" type="button" onClick={() => saveDefaultDuty(dutyType)}>기본 배정 저장</button>
       </div>)}
     </details>}
-    <section><div className="member-section-heading"><h2>회원 {members.length}명</h2>{canManage && <button className="member-save-button" type="button" disabled={!Object.keys(memberChanges).length || savingMembers} onClick={saveMemberChanges}>{savingMembers ? "저장 중…" : "변경 저장"}</button>}</div><div className="member-list">{members.map(member => {
-      const pending = memberChanges[member.id];
-      const displayedRole = pending?.system_role ?? member.system_role;
-      const displayedStatus = pending?.status ?? member.status;
-      return <div className={displayedStatus === "RESTING" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b><small>{displayedStatus === "RESTING" ? "휴식 중 · " : ""}{member.nickname ? "" : "닉네임 미설정 · "}{activePosition[member.id] ? positionLabels[activePosition[member.id]] : "일반 회원"}</small></div><div className="member-actions">{role === "ADMIN" ? <select value={displayedRole} onChange={e => stageMemberChange(member.id, { system_role: e.target.value as Role })}><option value="MEMBER">회원</option><option value="OPERATOR">운영진</option><option value="ADMIN">관리자</option></select> : <span>{displayedRole === "OPERATOR" ? "운영진" : displayedRole === "ADMIN" ? "관리자" : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={displayedStatus === "RESTING"} disabled={role !== "ADMIN" && displayedRole === "ADMIN"} onChange={event => stageMemberChange(member.id, { status: event.target.checked ? "RESTING" : "ACTIVE" })} />휴식</label>}</div></div>;
-    })}</div></section>
-    {toast && <div className="save-toast" role="status">{toast}</div>}
+    <section><h2>회원 {members.length}명</h2><div className="member-list">{members.map(member => <div className={member.status === "RESTING" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.status === "RESTING" ? "휴식 중 · " : ""}{member.nickname ? "" : "닉네임 미설정 · "}{activePosition[member.id] ? positionLabels[activePosition[member.id]] : "일반 회원"}</small></div><div className="member-actions">{role === "ADMIN" ? <select value={member.system_role} onChange={e => changeRole(member.id, e.target.value as Role)}><option value="MEMBER">회원</option><option value="OPERATOR">운영진</option><option value="ADMIN">관리자</option></select> : <span>{member.system_role === "OPERATOR" ? "운영진" : member.system_role === "ADMIN" ? "관리자" : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={member.status === "RESTING"} disabled={role !== "ADMIN" && member.system_role === "ADMIN"} onChange={event => changeStatus(member.id, event.target.checked ? "RESTING" : "ACTIVE")} />휴식</label>}</div></div>)}</div></section>
     <BottomNav />
   </main>;
 }

@@ -118,10 +118,6 @@ nav .active{color:#e11d48;font-weight:700}
 .management-panel summary{font-weight:700;cursor:pointer}
 .management-panel .form{margin-top:16px}
 .member-list{display:grid;gap:8px}
-.member-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.member-section-heading h2{margin:0}
-.member-save-button{border:0;border-radius:8px;background:#e11d48;color:#fff;padding:8px 12px;font-weight:700}
-.member-save-button:disabled{opacity:.45}
 .member-list>div{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:13px}
 .member-list>div>div{display:grid;gap:4px}
 .member-list>div.resting{opacity:.65;background:#f1f5f9}
@@ -131,4 +127,3 @@ nav .active{color:#e11d48;font-weight:700}
 .member-list small{color:#64748b}
 .member-list select{border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:7px}
 .member-list span{font-size:12px;color:#64748b}
-.save-toast{position:fixed;left:50%;bottom:82px;z-index:20;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);border-radius:10px;background:#1e293b;color:#fff;padding:11px 16px;font-size:14px;font-weight:700;box-shadow:0 8px 24px #0f172a33}
