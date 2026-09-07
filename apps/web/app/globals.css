@@ -85,6 +85,7 @@ nav .active{color:#e11d48;font-weight:700}
 .substitute-row{display:grid;grid-template-columns:1fr auto;gap:7px;margin-top:12px}
 .substitute-row select{min-width:0;border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:9px}
 .substitute-row button:disabled{opacity:.4}
+.substitute-row+.chips{margin-top:10px}
 .substitute-list{color:#0369a1;font-size:13px}
 .month-input{width:130px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;padding:9px}
 .statistics-categories{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0 18px}
