@@ -404,6 +404,60 @@ def update_member(member_id: str, payload: MemberUpdate, actor: Member = Depends
     return member
 
 
+@app.delete("/members/{member_id}/permanent", status_code=status.HTTP_204_NO_CONTENT)
+def permanently_delete_member(
+    member_id: str,
+    actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> None:
+    member = session.get(Member, member_id)
+    if member is None:
+        raise HTTPException(status_code=404, detail="member not found")
+    if member.status != MemberStatus.LEFT:
+        raise HTTPException(status_code=409, detail="탈퇴 처리된 회원만 영구 삭제할 수 있습니다.")
+    if member.id == actor.id:
+        raise HTTPException(status_code=409, detail="자신의 계정은 영구 삭제할 수 없습니다.")
+
+    photo_keys = list(session.scalars(select(EventPhoto.storage_key).where(EventPhoto.uploaded_by == member.id)))
+    session.query(Event).filter_by(created_by=member.id).update({Event.created_by: actor.id}, synchronize_session=False)
+    session.query(AttendanceRecord).filter_by(member_id=member.id).delete(synchronize_session=False)
+    session.query(AttendanceRecord).filter_by(confirmed_by=member.id).update(
+        {AttendanceRecord.confirmed_by: None}, synchronize_session=False
+    )
+    session.query(DefaultDutyAssignment).filter_by(member_id=member.id).delete(synchronize_session=False)
+    session.query(DefaultDutyAssignment).filter_by(assigned_by=member.id).update(
+        {DefaultDutyAssignment.assigned_by: actor.id}, synchronize_session=False
+    )
+    session.query(EventDutyAssignment).filter_by(member_id=member.id).delete(synchronize_session=False)
+    session.query(EventDutyAssignment).filter_by(assigned_by=member.id).update(
+        {EventDutyAssignment.assigned_by: actor.id}, synchronize_session=False
+    )
+    session.query(EventDutyFulfillment).filter_by(member_id=member.id).delete(synchronize_session=False)
+    session.query(EventDutyFulfillment).filter_by(recorded_by=member.id).update(
+        {EventDutyFulfillment.recorded_by: actor.id}, synchronize_session=False
+    )
+    session.query(AttendanceAward).filter_by(member_id=member.id).delete(synchronize_session=False)
+    session.query(AttendanceAward).filter_by(decided_by=member.id).update(
+        {AttendanceAward.decided_by: None}, synchronize_session=False
+    )
+    session.query(EventPhoto).filter_by(uploaded_by=member.id).delete(synchronize_session=False)
+    session.query(MemberPosition).filter_by(member_id=member.id).delete(synchronize_session=False)
+    session.query(MemberPosition).filter_by(assigned_by=member.id).update(
+        {MemberPosition.assigned_by: actor.id}, synchronize_session=False
+    )
+    session.query(Account).filter_by(member_id=member.id).delete(synchronize_session=False)
+    session.delete(member)
+    session.commit()
+
+    if photo_keys:
+        storage = photo_storage()
+        for storage_key in photo_keys:
+            try:
+                storage.delete(storage_key)
+            except Exception:
+                logger.exception("failed to delete former member photo", extra={"storage_key": storage_key})
+
+
 @app.get("/venues", response_model=list[VenueResponse])
 def list_venues(_: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[Venue]:
     return list(session.scalars(select(Venue).order_by(Venue.name)))

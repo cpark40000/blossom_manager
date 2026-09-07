@@ -126,6 +126,8 @@ nav .active{color:#e11d48;font-weight:700}
 .member-list .rest-toggle input{width:16px;height:16px;accent-color:#e11d48}
 .member-list .fixed-role{border-radius:8px;background:#e2e8f0;color:#334155;padding:7px 10px;font-size:12px;font-weight:700}
 .member-restore-button{border:1px solid #64748b;border-radius:8px;background:#fff;color:#475569;padding:7px 11px;font-weight:700}
+.withdrawn-member-actions{display:flex;align-items:center;gap:6px}
+.member-delete-button{border:1px solid #dc2626;border-radius:8px;background:#fff;color:#dc2626;padding:7px 10px;font-weight:700;white-space:nowrap}
 .withdrawal-management .danger-button{justify-self:start}
 .withdrawn-member-list{border-top:1px solid #e2e8f0;padding-top:14px}
 .withdrawn-member-list h3{margin:0 0 10px}

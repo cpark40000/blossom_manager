@@ -112,6 +112,15 @@ export default function MembersPage() {
     if (await changeStatus(member.id, "LEFT")) setWithdrawMemberId("");
   }
 
+  async function permanentlyDeleteMember(member: Member) {
+    if (!window.confirm(`${memberDisplayName(member)} 회원을 영구 삭제할까요?\n계정과 모든 개인 활동 기록이 삭제되며 복구할 수 없습니다.`)) return;
+    setMessage("");
+    try {
+      await apiFetch(`/members/${member.id}/permanent`, { method: "DELETE" });
+      await load();
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "회원을 영구 삭제하지 못했습니다."); }
+  }
+
   async function saveDefaultDuty(dutyType: DutyType) {
     try {
       await apiFetch(`/duties/defaults/${dutyType}`, { method: "PUT", body: JSON.stringify({ member_ids: defaultDuties[dutyType] }) });
@@ -137,7 +146,7 @@ export default function MembersPage() {
     {canManage && <details className="management-panel"><summary>회원 탈퇴 관리</summary><div className="form withdrawal-management">
       <label>탈퇴할 회원<select value={withdrawMemberId} onChange={event => setWithdrawMemberId(event.target.value)}><option value="">회원을 선택해주세요</option>{withdrawableMembers.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}{activePosition[member.id] ? ` · ${positionLabels[activePosition[member.id]]}` : ""}</option>)}</select></label>
       <button className="danger-button" type="button" disabled={!withdrawMemberId} onClick={() => { const member = withdrawableMembers.find(item => item.id === withdrawMemberId); if (member) withdrawMember(member); }}>회원 탈퇴</button>
-      {withdrawnMembers.length > 0 && <div className="withdrawn-member-list"><h3>탈퇴 회원 {withdrawnMembers.length}명</h3><div className="member-list">{withdrawnMembers.map(member => <div key={member.id}><div><b>{memberDisplayName(member)}</b><small>기존 활동 기록 보관 중</small></div><button className="member-restore-button" type="button" onClick={() => changeStatus(member.id, "ACTIVE")}>복구</button></div>)}</div></div>}
+      {withdrawnMembers.length > 0 && <div className="withdrawn-member-list"><h3>탈퇴 회원 {withdrawnMembers.length}명</h3><div className="member-list">{withdrawnMembers.map(member => <div key={member.id}><div><b>{memberDisplayName(member)}</b><small>기존 활동 기록 보관 중</small></div><div className="withdrawn-member-actions"><button className="member-restore-button" type="button" onClick={() => changeStatus(member.id, "ACTIVE")}>복구</button><button className="member-delete-button" type="button" onClick={() => permanentlyDeleteMember(member)}>영구 삭제</button></div></div>)}</div></div>}
     </div></details>}
     {canManage && <details className="management-panel"><summary>기본 당번 관리</summary>
       <p className="muted">새 일정을 만들 때 선택된 회원이 해당 당번으로 자동 배정됩니다.</p>

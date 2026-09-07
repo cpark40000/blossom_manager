@@ -710,6 +710,32 @@ def test_resting_member_can_log_in_but_is_excluded_from_attendance_and_upcoming_
             f"/members/{member.id}", headers=operator_headers, json={"status": "ACTIVE"}
         )
         assert restored.status_code == 200
+        assert client.delete(
+            f"/members/{member.id}/permanent", headers=operator_headers
+        ).status_code == 409
+        assert client.put(
+            f"/events/{past_event['id']}/attendance",
+            headers=headers,
+            json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
+        ).status_code == 200
+        assert client.put(
+            f"/events/{past_event['id']}/duties/WATER/fulfillments",
+            headers=operator_headers,
+            json={"member_ids": [member.id]},
+        ).status_code == 200
+        assert client.patch(
+            f"/members/{member.id}", headers=operator_headers, json={"status": "LEFT"}
+        ).status_code == 200
+        permanently_deleted = client.delete(
+            f"/members/{member.id}/permanent", headers=operator_headers
+        )
+        assert permanently_deleted.status_code == 204
+        assert session.get(Member, member.id) is None
+        assert session.scalar(select(Account).where(Account.member_id == member.id)) is None
+        assert session.scalar(select(AttendanceRecord).where(AttendanceRecord.member_id == member.id)) is None
+        assert session.scalar(select(DefaultDutyAssignment).where(DefaultDutyAssignment.member_id == member.id)) is None
+        assert session.scalar(select(EventDutyAssignment).where(EventDutyAssignment.member_id == member.id)) is None
+        assert session.scalar(select(EventDutyFulfillment).where(EventDutyFulfillment.member_id == member.id)) is None
     finally:
         app.dependency_overrides.clear()
         session.close()
