@@ -59,6 +59,12 @@ export default function StatisticsPage() {
   useEffect(() => { load(); }, [month]);
 
   const displayName = useMemo(() => Object.fromEntries(members.map(member => [member.id, memberDisplayName(member)])), [members]);
+  const sortedAttendance = useMemo(
+    () => [...attendance].sort((left, right) =>
+      right.attendance_rate - left.attendance_rate
+      || (displayName[left.member_id] ?? "").localeCompare(displayName[right.member_id] ?? "", "ko")),
+    [attendance, displayName],
+  );
   const waterDefaultMembers = useMemo(
     () => members.filter(member => waterDefaultMemberIds.includes(member.id)),
     [members, waterDefaultMemberIds],
@@ -80,7 +86,7 @@ export default function StatisticsPage() {
   return <main><header className="page-heading"><div><p>운영 통계</p><h1>통계·출석왕</h1></div><input className="month-input" type="month" value={month} onChange={event => setMonth(event.target.value)} /></header>
     {loading && <p className="muted">집계 중…</p>}{message && <p className="notice">{message}</p>}
     <div className="statistics-categories">{categoryLabels.map(item => <button aria-pressed={category === item.value} className={category === item.value ? "active" : ""} onClick={() => setCategory(item.value)} key={item.value}>{item.label}</button>)}</div>
-    {category === "ATTENDANCE" && <section><h2>출석률 확인</h2><div className="stats-list">{attendance.map(item => <div key={item.member_id}><b>{displayName[item.member_id] ?? "회원"}</b><span>{item.attended_events}/{item.eligible_events}회</span><strong>{Math.round(item.attendance_rate * 100)}%</strong></div>)}</div></section>}
+    {category === "ATTENDANCE" && <section><h2>출석률 확인</h2><div className="stats-list">{sortedAttendance.map(item => <div key={item.member_id}><b>{displayName[item.member_id] ?? "회원"}</b><span>{item.attended_events}/{item.eligible_events}회</span><strong>{Math.round(item.attendance_rate * 100)}%</strong></div>)}</div></section>}
     {category === "VEST" && <section><h2>조끼 당번</h2><div className="stats-list">{duties.map(item => <div className="duty-stat" key={item.member_id}><b>{displayName[item.member_id] ?? "회원"}</b><span>배정 {item.assigned.VEST} · 수행 {item.fulfilled.VEST} · 대타 {item.substituted.VEST}</span></div>)}</div></section>}
     {category === "WATER" && <section><h2>물 당번</h2>
       <div className="stats-list">{waterDefaultMembers.map(member => {
