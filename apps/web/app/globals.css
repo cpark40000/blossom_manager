@@ -49,6 +49,7 @@ nav .active{color:#e11d48;font-weight:700}
 .detail-list p{display:grid;grid-template-columns:90px 1fr;gap:8px}
 .detail-list p span{color:#475569}
 .attendance-summary .button{justify-self:start}
+.event-detail-action{display:inline-flex;align-items:center;justify-content:center;width:116px;height:44px;padding:0;font:inherit;font-weight:700;text-align:center}
 .event-edit-form{margin-top:12px}
 .edit-form-actions{display:grid;grid-template-columns:1fr 2fr;gap:8px}
 .form .edit-cancel-button{border:1px solid #cbd5e1;background:#fff;color:#475569}

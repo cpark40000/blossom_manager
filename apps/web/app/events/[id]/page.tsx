@@ -136,7 +136,7 @@ export default function EventDetailPage() {
       <p><b>출석 반영</b><span>{event.is_official_attendance ? "공식 일정" : "출석 제외"}</span></p>
       <p><b>강습</b><span>{event.lesson_enabled ? "0.5점 보너스" : "해당 없음"}</span></p>
       {event.description && <p><b>메모</b><span>{event.description}</span></p>}
-      {canEdit && !editing && <button className="button" onClick={beginEdit}>일정 수정</button>}
+      {canEdit && !editing && <button className="button event-detail-action" onClick={beginEdit}>일정 수정</button>}
     </section>
     {canEdit && editing && editForm && <form className="card form event-edit-form" onSubmit={saveEdit}>
       <label>일정명<input required value={editForm.title} onChange={change => setEditForm(current => current && ({ ...current, title: change.target.value }))} /></label>
@@ -152,9 +152,9 @@ export default function EventDetailPage() {
     <section><h2>출석</h2>{attendanceConfirmed ? <div className="card detail-list attendance-summary">
       <p><b>참석 인원</b><span>{attendeeNames.length}명</span></p>
       <p><b>참석자</b><span>{attendeeNames.length ? attendeeNames.join(", ") : "없음"}</span></p>
-      {canConfirm && !isFutureEvent && <Link className="button" href={`/events/${id}/attendance`}>출석 수정</Link>}
+      {canConfirm && !isFutureEvent && <Link className="button event-detail-action" href={`/events/${id}/attendance`}>출석 수정</Link>}
     </div> : canConfirm && !isFutureEvent ? <Link className="button" href={`/events/${id}/attendance`}>수동 출석 입력·확정</Link> : <p className="muted">{isFutureEvent ? "미래 일정은 당일부터 출석을 입력할 수 있습니다." : "아직 출석이 확정되지 않았습니다."}</p>}</section>
-    <section><h2>사진</h2><label className="upload-button">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p></section>
+    <section><h2>사진</h2><label className="upload-button event-detail-action">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p></section>
     {me && <DutyManager eventId={id} members={members.filter(member => member.status === "ACTIVE")} canRecordFulfillment={!isFutureEvent} />}
     {message && <p className="notice">{message}</p>}
     <div className="event-actions"><Link className="secondary-button" href="/calendar">캘린더로</Link>{canDelete && <button className="danger-button" onClick={deleteEvent} disabled={deleting}>{deleting ? "삭제 중…" : "일정 삭제"}</button>}</div>
