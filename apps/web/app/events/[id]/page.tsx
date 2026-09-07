@@ -136,8 +136,8 @@ export default function EventDetailPage() {
       <p><b>출석 반영</b><span>{event.is_official_attendance ? "공식 일정" : "출석 제외"}</span></p>
       <p><b>강습</b><span>{event.lesson_enabled ? "0.5점 보너스" : "해당 없음"}</span></p>
       {event.description && <p><b>메모</b><span>{event.description}</span></p>}
+      {canEdit && !editing && <button className="button" onClick={beginEdit}>일정 수정</button>}
     </section>
-    {canEdit && !editing && <button className="event-edit-button" onClick={beginEdit}>일정 수정</button>}
     {canEdit && editing && editForm && <form className="card form event-edit-form" onSubmit={saveEdit}>
       <label>일정명<input required value={editForm.title} onChange={change => setEditForm(current => current && ({ ...current, title: change.target.value }))} /></label>
       <label>유형<select value={editForm.event_type} onChange={change => setEditForm(current => current && ({ ...current, event_type: change.target.value, lesson_enabled: change.target.value === "LESSON" }))}><option value="TRAINING">훈련</option><option value="LESSON">강습</option><option value="FRIENDLY_MATCH">친선 경기</option><option value="TOURNAMENT">대회</option><option value="ETC">기타</option></select></label>
