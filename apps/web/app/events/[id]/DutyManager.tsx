@@ -48,14 +48,13 @@ export default function DutyManager({ eventId, members, canRecordFulfillment }: 
       const substituteIds = fulfilled.filter(id => !assigned.includes(id));
       const others = members.filter(member => !assigned.includes(member.id) && !fulfilled.includes(member.id));
       const hasChanges = fulfilled.length !== confirmed.length || fulfilled.some(id => !confirmed.includes(id));
-      return <div className="duty-card" key={type}><h3>{labels[type]} 당번</h3>
+      return <div className="duty-card" key={type}><div className="duty-card-heading"><h3>{labels[type]} 당번</h3><button className="duty-confirm" disabled={!canRecordFulfillment || !hasChanges} onClick={() => confirmFulfillment(type)}>확정</button></div>
         <p className="duty-label">실제 수행자</p><div className="chips">{assigned.length ? assigned.map(memberId => {
           const member = members.find(item => item.id === memberId); const done = fulfilled.includes(memberId);
           return <button disabled={!canRecordFulfillment} className={done ? "done" : ""} onClick={() => toggleFulfillment(type, memberId)} key={memberId}>{done ? "✓ " : ""}{member ? memberDisplayName(member) : "회원"}</button>;
         }) : <span className="muted">지정된 당번 없음</span>}</div>
         <div className="substitute-row"><select disabled={!canRecordFulfillment} value={substitute[type]} onChange={e => setSubstitute(current => ({ ...current, [type]: e.target.value }))}><option value="">기타 수행자(대타) 선택</option>{others.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}</option>)}</select><button disabled={!canRecordFulfillment || !substitute[type]} onClick={() => { toggleFulfillment(type, substitute[type]); setSubstitute(current => ({ ...current, [type]: "" })); }}>선택</button></div>
         {substituteIds.length > 0 && <div className="chips">{substituteIds.map(id => { const member = members.find(item => item.id === id); return <button disabled={!canRecordFulfillment} className="done" onClick={() => toggleFulfillment(type, id)} key={id}>✓ {member ? memberDisplayName(member) : "회원"}</button>; })}</div>}
-        <button className="full-button" disabled={!canRecordFulfillment || !hasChanges} onClick={() => confirmFulfillment(type)}>{labels[type]} 수행 확정</button>
       </div>;
     })}
     {message && <p className="notice">{message}</p>}
