@@ -7,7 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.main import app, get_session
-from app.models import Account, AttendanceRecord, DefaultDutyAssignment, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole
+from app.models import Account, AttendanceRecord, DefaultDutyAssignment, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, SystemRole
 from app.security import hash_password
 
 
@@ -80,6 +80,13 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
             login_id="low-score",
             role=SystemRole.MEMBER,
         )
+        next_captain_member = add_account(
+            session,
+            name="다음 주장",
+            nickname="다음주장",
+            login_id="next-captain",
+            role=SystemRole.MEMBER,
+        )
         headers = auth_headers(client, "admin")
 
         default_duty = client.put(
@@ -129,15 +136,26 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
             json={"position": "CAPTAIN", "started_at": "2026-01-01"},
         )
         assert captain.status_code == 201
-        next_captain = client.post(
-            f"/members/{admin.id}/positions",
+        next_captain = client.put(
+            f"/members/{next_captain_member.id}/position",
             headers=headers,
-            json={"position": "CAPTAIN", "started_at": "2027-01-01"},
+            json={"position": "CAPTAIN"},
         )
-        assert next_captain.status_code == 201
+        assert next_captain.status_code == 200
         positions = client.get("/positions", headers=headers).json()
         prior = next(item for item in positions if item["id"] == captain.json()["id"])
-        assert prior["ended_at"] == "2026-12-31"
+        assert prior["ended_at"] == (date.today() - timedelta(days=1)).isoformat()
+        refreshed_members = client.get("/members", headers=headers).json()
+        assert next(item for item in refreshed_members if item["id"] == member.id)["system_role"] == "MEMBER"
+        assert next(item for item in refreshed_members if item["id"] == next_captain_member.id)["system_role"] == "OPERATOR"
+        assert client.put(
+            f"/members/{admin.id}/position", headers=headers, json={"position": "PRESIDENT"}
+        ).status_code == 409
+        assert client.post(
+            f"/members/{member.id}/positions",
+            headers=headers,
+            json={"position": "DIRECTOR", "started_at": date.today().isoformat()},
+        ).status_code == 409
 
         created = client.post(
             "/events",
@@ -669,11 +687,22 @@ def test_resting_member_can_log_in_but_is_excluded_from_attendance_and_upcoming_
             f"/members/{operator.id}", headers=member_headers, json={"status": "LEFT"}
         ).status_code == 403
         operator_headers = auth_headers(client, "operator")
+        assigned_by_operator = client.put(
+            f"/members/{member.id}/position",
+            headers=operator_headers,
+            json={"position": "CAPTAIN"},
+        )
+        assert assigned_by_operator.status_code == 200
         withdrawn = client.patch(
             f"/members/{member.id}", headers=operator_headers, json={"status": "LEFT"}
         )
         assert withdrawn.status_code == 200
         assert withdrawn.json()["status"] == "LEFT"
+        assert withdrawn.json()["system_role"] == "MEMBER"
+        assert session.scalar(select(MemberPosition).where(
+            MemberPosition.member_id == member.id,
+            MemberPosition.ended_at.is_(None),
+        )) is None
         assert client.post(
             "/auth/login", json={"login_id": "resting", "password": "password123"}
         ).status_code == 401

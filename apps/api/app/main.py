@@ -20,7 +20,7 @@ from app.config import club_timezone, cors_origin_regex, cors_origins, max_photo
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
-from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
@@ -219,6 +219,10 @@ def assign_position(member_id: str, payload: PositionCreate, actor: Member = Dep
     member = session.get(Member, member_id)
     if member is None:
         raise HTTPException(status_code=404, detail="member not found")
+    if payload.position in (Position.DIRECTOR, Position.COACH):
+        raise HTTPException(status_code=409, detail="감독과 코치 직책은 고정되어 변경할 수 없습니다.")
+    if member.system_role == SystemRole.ADMIN:
+        raise HTTPException(status_code=409, detail="관리자 역할은 고정되어 변경할 수 없습니다.")
     future_or_same = session.scalar(select(MemberPosition).where(
         MemberPosition.position == payload.position,
         MemberPosition.started_at >= payload.started_at,
@@ -247,12 +251,78 @@ def close_position(position_id: str, payload: PositionUpdate, _: Member = Depend
     assignment = session.get(MemberPosition, position_id)
     if assignment is None:
         raise HTTPException(status_code=404, detail="position not found")
+    if assignment.position in (Position.DIRECTOR, Position.COACH):
+        raise HTTPException(status_code=409, detail="감독과 코치 직책은 고정되어 변경할 수 없습니다.")
     if payload.ended_at < assignment.started_at:
         raise HTTPException(status_code=422, detail="ended_at must be on or after started_at")
     assignment.ended_at = payload.ended_at
     session.commit()
     session.refresh(assignment)
     return assignment
+
+
+@app.put("/members/{member_id}/position")
+def set_member_position(
+    member_id: str,
+    payload: MemberPositionSet,
+    actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> dict[str, str | None]:
+    member = session.get(Member, member_id)
+    if member is None:
+        raise HTTPException(status_code=404, detail="member not found")
+    if member.system_role == SystemRole.ADMIN:
+        raise HTTPException(status_code=409, detail="관리자 역할은 고정되어 변경할 수 없습니다.")
+    if payload.position in (Position.DIRECTOR, Position.COACH):
+        raise HTTPException(status_code=409, detail="감독과 코치 직책은 고정되어 변경할 수 없습니다.")
+
+    today = datetime.now(CLUB_TIMEZONE).date()
+    active_assignments = list(session.scalars(select(MemberPosition).where(
+        MemberPosition.started_at <= today,
+        or_(MemberPosition.ended_at.is_(None), MemberPosition.ended_at >= today),
+    )))
+    fixed_member_ids = {
+        assignment.member_id for assignment in active_assignments
+        if assignment.position in (Position.DIRECTOR, Position.COACH)
+    }
+    if member.id in fixed_member_ids:
+        raise HTTPException(status_code=409, detail="감독과 코치 직책은 고정되어 변경할 수 없습니다.")
+
+    variable_positions = {Position.PRESIDENT, Position.CAPTAIN, Position.VICE_CAPTAIN, Position.TREASURER}
+    current = [assignment for assignment in active_assignments if assignment.position in variable_positions]
+    current_for_member = next((assignment for assignment in current if assignment.member_id == member.id), None)
+    if current_for_member is not None and current_for_member.position == payload.position:
+        return {"member_id": member.id, "position": payload.position.value}
+
+    affected_member_ids = {member.id}
+    for assignment in current:
+        if assignment.member_id == member.id or assignment.position == payload.position:
+            affected_member_ids.add(assignment.member_id)
+            if assignment.started_at >= today:
+                session.delete(assignment)
+            else:
+                assignment.ended_at = today - timedelta(days=1)
+
+    if payload.position is not None:
+        session.add(MemberPosition(
+            member_id=member.id,
+            position=payload.position,
+            started_at=today,
+            assigned_by=actor.id,
+        ))
+    session.flush()
+    for affected_id in affected_member_ids:
+        affected = session.get(Member, affected_id)
+        if affected is None or affected.system_role == SystemRole.ADMIN:
+            continue
+        has_active_position = session.scalar(select(MemberPosition.id).where(
+            MemberPosition.member_id == affected_id,
+            MemberPosition.started_at <= today,
+            or_(MemberPosition.ended_at.is_(None), MemberPosition.ended_at >= today),
+        )) is not None
+        affected.system_role = SystemRole.OPERATOR if has_active_position else SystemRole.MEMBER
+    session.commit()
+    return {"member_id": member.id, "position": payload.position.value if payload.position else None}
 
 
 @app.patch("/members/{member_id}", response_model=MemberResponse)
@@ -267,14 +337,43 @@ def update_member(member_id: str, payload: MemberUpdate, actor: Member = Depends
         raise HTTPException(status_code=403, detail="members can only update their own nickname")
     if payload.system_role is not None and actor.system_role != SystemRole.ADMIN:
         raise HTTPException(status_code=403, detail="only admins can change system roles")
+    if payload.system_role is not None and payload.system_role != member.system_role and (
+        member.system_role == SystemRole.ADMIN or payload.system_role == SystemRole.ADMIN
+    ):
+        raise HTTPException(status_code=409, detail="관리자 역할은 고정되어 변경할 수 없습니다.")
+    today = datetime.now(CLUB_TIMEZONE).date()
+    fixed_position = session.scalar(select(MemberPosition).where(
+        MemberPosition.member_id == member.id,
+        MemberPosition.position.in_((Position.DIRECTOR, Position.COACH)),
+        MemberPosition.started_at <= today,
+        or_(MemberPosition.ended_at.is_(None), MemberPosition.ended_at >= today),
+    ))
+    if fixed_position is not None and (
+        (payload.system_role is not None and payload.system_role != member.system_role)
+        or payload.status == MemberStatus.LEFT
+    ):
+        raise HTTPException(status_code=409, detail="감독과 코치 역할은 고정되어 변경할 수 없습니다.")
     if payload.status is not None and member.system_role == SystemRole.ADMIN and actor.system_role != SystemRole.ADMIN:
         raise HTTPException(status_code=403, detail="관리자 상태는 관리자만 변경할 수 있습니다.")
     if payload.status in (MemberStatus.INACTIVE, MemberStatus.LEFT) and actor.id == member_id:
         raise HTTPException(status_code=422, detail="자신의 계정은 비활성 또는 탈퇴 상태로 변경할 수 없습니다.")
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(member, field, value)
+    if payload.status == MemberStatus.LEFT:
+        variable_positions = (Position.PRESIDENT, Position.CAPTAIN, Position.VICE_CAPTAIN, Position.TREASURER)
+        active_positions = list(session.scalars(select(MemberPosition).where(
+            MemberPosition.member_id == member.id,
+            MemberPosition.position.in_(variable_positions),
+            MemberPosition.started_at <= today,
+            or_(MemberPosition.ended_at.is_(None), MemberPosition.ended_at >= today),
+        )))
+        for assignment in active_positions:
+            if assignment.started_at >= today:
+                session.delete(assignment)
+            else:
+                assignment.ended_at = today - timedelta(days=1)
+        member.system_role = SystemRole.MEMBER
     if payload.status is not None:
-        today = datetime.now(CLUB_TIMEZONE).date()
         scheduled_events = list(session.scalars(select(Event).where(Event.status == EventStatus.SCHEDULED)))
         upcoming_event_ids = [event.id for event in scheduled_events if event_local_date(event.start_at) >= today]
         if upcoming_event_ids:

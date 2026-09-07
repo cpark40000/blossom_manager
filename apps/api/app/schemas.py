@@ -101,6 +101,10 @@ class PositionUpdate(BaseModel):
     ended_at: date
 
 
+class MemberPositionSet(BaseModel):
+    position: Position | None = None
+
+
 class PositionResponse(PositionCreate):
     id: str
     member_id: str
