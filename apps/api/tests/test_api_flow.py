@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -282,6 +282,58 @@ def test_member_cannot_confirm_attendance() -> None:
         session.close()
 
 
+def test_future_event_rejects_attendance_and_duty_fulfillment() -> None:
+    client, session = make_client()
+    try:
+        admin = add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        member = add_account(session, name="일반 회원", nickname="일반", login_id="member", role=SystemRole.MEMBER)
+        admin_headers = auth_headers(client, "admin")
+        member_headers = auth_headers(client, "member")
+        start_at = datetime.now(timezone.utc) + timedelta(days=2)
+        event = client.post(
+            "/events",
+            headers=admin_headers,
+            json={
+                "title": "미래 훈련",
+                "event_type": "TRAINING",
+                "start_at": start_at.isoformat(),
+                "end_at": (start_at + timedelta(hours=2)).isoformat(),
+            },
+        ).json()
+
+        attendance = client.put(
+            f"/events/{event['id']}/attendance",
+            headers=admin_headers,
+            json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
+        )
+        assert attendance.status_code == 409
+
+        fulfillment = client.post(
+            f"/events/{event['id']}/duties/fulfillments",
+            headers=member_headers,
+            json={"member_id": member.id, "duty_type": "WATER"},
+        )
+        assert fulfillment.status_code == 409
+
+        existing = EventDutyFulfillment(
+            event_id=event["id"],
+            duty_type="WATER",
+            member_id=member.id,
+            recorded_by=admin.id,
+        )
+        session.add(existing)
+        session.commit()
+        deletion = client.delete(
+            f"/events/{event['id']}/duties/fulfillments/{existing.id}",
+            headers=admin_headers,
+        )
+        assert deletion.status_code == 409
+        assert session.get(EventDutyFulfillment, existing.id) is not None
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
 def test_protected_api_requires_login() -> None:
     client, session = make_client()
     try:
@@ -399,12 +451,13 @@ def test_photo_upload_is_limited_and_content_is_operator_only(tmp_path, monkeypa
         member = add_account(session, name="일반 회원", nickname="일반", login_id="member", role=SystemRole.MEMBER)
         admin_headers = auth_headers(client, "admin")
         member_headers = auth_headers(client, "member")
+        start_at = datetime.now(timezone.utc) - timedelta(days=2)
         event = client.post(
             "/events",
             headers=admin_headers,
             json={
                 "title": "사진 업로드 검증", "event_type": "TRAINING",
-                "start_at": "2026-09-10T20:00:00+09:00", "end_at": "2026-09-10T22:00:00+09:00",
+                "start_at": start_at.isoformat(), "end_at": (start_at + timedelta(hours=2)).isoformat(),
             },
         ).json()
         monkeypatch.setenv("LOCAL_STORAGE_PATH", str(tmp_path))

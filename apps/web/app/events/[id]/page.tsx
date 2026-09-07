@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ChangeEvent, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ApiError, apiFetch, AttendanceRecord, Event, formatEventDate, Member } from "../../lib/api";
+import { ApiError, apiFetch, AttendanceRecord, Event, formatEventDate, isFutureEventDate, Member } from "../../lib/api";
 import DutyManager from "./DutyManager";
 
 type Photo = { id: string; storage_key: string; created_at: string };
@@ -60,6 +60,7 @@ export default function EventDetailPage() {
 
   if (!event) return <main><p>{message || "일정을 불러오는 중…"}</p></main>;
   const canConfirm = me?.system_role === "ADMIN" || me?.system_role === "OPERATOR";
+  const isFutureEvent = isFutureEventDate(event.start_at);
   const canDelete = me?.id === event.created_by || canConfirm;
   const attendanceConfirmed = attendance.some(record => record.confirmed_at !== null);
   const attendeeIds = new Set(attendance.filter(record => record.confirmed_at !== null && record.status === "PRESENT").map(record => record.member_id));
@@ -75,10 +76,10 @@ export default function EventDetailPage() {
     <section><h2>출석</h2>{attendanceConfirmed ? <div className="card detail-list attendance-summary">
       <p><b>참석 인원</b><span>{attendeeNames.length}명</span></p>
       <p><b>참석자</b><span>{attendeeNames.length ? attendeeNames.join(", ") : "없음"}</span></p>
-      {canConfirm && <Link className="button" href={`/events/${id}/attendance`}>출석 수정</Link>}
-    </div> : canConfirm ? <Link className="button" href={`/events/${id}/attendance`}>수동 출석 입력·확정</Link> : <p className="muted">아직 출석이 확정되지 않았습니다.</p>}</section>
+      {canConfirm && !isFutureEvent && <Link className="button" href={`/events/${id}/attendance`}>출석 수정</Link>}
+    </div> : canConfirm && !isFutureEvent ? <Link className="button" href={`/events/${id}/attendance`}>수동 출석 입력·확정</Link> : <p className="muted">{isFutureEvent ? "미래 일정은 당일부터 출석을 입력할 수 있습니다." : "아직 출석이 확정되지 않았습니다."}</p>}</section>
     <section><h2>사진</h2><label className="upload-button">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p></section>
-    {me && <DutyManager eventId={id} members={members.filter(member => member.status === "ACTIVE")} role={me.system_role} />}
+    {me && <DutyManager eventId={id} members={members.filter(member => member.status === "ACTIVE")} role={me.system_role} canRecordFulfillment={!isFutureEvent} />}
     {message && <p className="notice">{message}</p>}
     <div className="event-actions"><Link className="secondary-button" href="/calendar">캘린더로</Link>{canDelete && <button className="danger-button" onClick={deleteEvent} disabled={deleting}>{deleting ? "삭제 중…" : "일정 삭제"}</button>}</div>
   </main>;

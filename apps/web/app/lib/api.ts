@@ -86,3 +86,18 @@ export function formatEventDate(value: string): string {
     minute: "2-digit",
   }).format(new Date(value));
 }
+
+function clubDateKey(value: Date): string {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(item => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function isFutureEventDate(value: string): boolean {
+  return clubDateKey(new Date(value)) > clubDateKey(new Date());
+}

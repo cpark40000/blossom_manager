@@ -49,6 +49,14 @@ def local_midnight_utc(value: date) -> datetime:
     return datetime.combine(value, datetime.min.time(), tzinfo=CLUB_TIMEZONE).astimezone(timezone.utc)
 
 
+def ensure_event_is_not_future(event: Event) -> None:
+    if event_local_date(event.start_at) > datetime.now(CLUB_TIMEZONE).date():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="미래 일정은 출석과 당번 수행자를 입력할 수 없습니다.",
+        )
+
+
 @app.get("/health")
 def health_check() -> dict[str, str]:
     return {"status": "ok"}
@@ -410,8 +418,10 @@ def get_attendance(event_id: str, _: Member = Depends(current_member), session: 
 
 @app.put("/events/{event_id}/attendance")
 def save_attendance(event_id: str, payload: AttendanceBatch, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
-    if session.get(Event, event_id) is None:
+    event = session.get(Event, event_id)
+    if event is None:
         raise HTTPException(status_code=404, detail="event not found")
+    ensure_event_is_not_future(event)
     for item in payload.records:
         if session.get(Member, item.member_id) is None:
             raise HTTPException(status_code=404, detail=f"member not found: {item.member_id}")
@@ -456,8 +466,10 @@ def set_duty_assignments(event_id: str, duty_type: DutyType, payload: DutyMember
 
 @app.post("/events/{event_id}/duties/fulfillments", status_code=status.HTTP_201_CREATED)
 def add_duty_fulfillment(event_id: str, payload: DutyFulfillmentCreate, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> DutyFulfillmentResponse:
-    if session.get(Event, event_id) is None:
+    event = session.get(Event, event_id)
+    if event is None:
         raise HTTPException(status_code=404, detail="event not found")
+    ensure_event_is_not_future(event)
     if session.get(Member, payload.member_id) is None:
         raise HTTPException(status_code=404, detail="member not found")
     fulfillment = EventDutyFulfillment(event_id=event_id, duty_type=payload.duty_type, member_id=payload.member_id, recorded_by=actor.id)
@@ -478,6 +490,10 @@ def delete_duty_fulfillment(event_id: str, fulfillment_id: str, actor: Member = 
         raise HTTPException(status_code=404, detail="fulfillment not found")
     if fulfillment.recorded_by != actor.id and actor.system_role not in (SystemRole.ADMIN, SystemRole.OPERATOR):
         raise HTTPException(status_code=403, detail="cannot remove another member's record")
+    event = session.get(Event, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    ensure_event_is_not_future(event)
     session.delete(fulfillment)
     session.commit()
 
