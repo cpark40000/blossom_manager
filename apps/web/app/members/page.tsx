@@ -24,6 +24,7 @@ export default function MembersPage() {
   const [nickname, setNickname] = useState("");
   const [nicknameAvailable, setNicknameAvailable] = useState<boolean | null>(null);
   const [defaultDuties, setDefaultDuties] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
+  const [withdrawMemberId, setWithdrawMemberId] = useState("");
 
   async function load() {
     try {
@@ -50,6 +51,14 @@ export default function MembersPage() {
     if (item.started_at <= today && (!item.ended_at || item.ended_at >= today) && !result[item.member_id]) result[item.member_id] = item.position;
     return result;
   }, {}), [positions, today]);
+  const withdrawableMembers = useMemo(() => members.filter(member => {
+    const position = activePosition[member.id];
+    return member.status !== "LEFT"
+      && member.id !== me?.id
+      && member.system_role !== "ADMIN"
+      && position !== "DIRECTOR"
+      && position !== "COACH";
+  }), [activePosition, me?.id, members]);
 
   async function createMember(event: FormEvent) {
     event.preventDefault(); setMessage("");
@@ -86,17 +95,21 @@ export default function MembersPage() {
     catch (cause) { setMessage(cause instanceof Error ? cause.message : "직책을 변경하지 못했습니다."); }
   }
 
-  async function changeStatus(memberId: string, status: MemberStatus) {
+  async function changeStatus(memberId: string, status: MemberStatus): Promise<boolean> {
     setMessage("");
     try {
       await apiFetch(`/members/${memberId}`, { method: "PATCH", body: JSON.stringify({ status }) });
       await load();
-    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "회원 상태를 변경하지 못했습니다."); }
+      return true;
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "회원 상태를 변경하지 못했습니다.");
+      return false;
+    }
   }
 
   async function withdrawMember(member: Member) {
     if (!window.confirm(`${memberDisplayName(member)} 회원을 탈퇴 처리할까요?\n기존 출석과 당번 기록은 유지됩니다.`)) return;
-    await changeStatus(member.id, "LEFT");
+    if (await changeStatus(member.id, "LEFT")) setWithdrawMemberId("");
   }
 
   async function saveDefaultDuty(dutyType: DutyType) {
@@ -121,6 +134,11 @@ export default function MembersPage() {
       <p className="muted">전화번호가 없어도 회원 명단에 먼저 등록할 수 있습니다. 전화번호를 입력하면 로그인 아이디로 사용되며 초기 비밀번호는 1234입니다.</p>
       <button>회원 등록</button>
     </form></details>}
+    {canManage && <details className="management-panel"><summary>회원 탈퇴 관리</summary><div className="form withdrawal-management">
+      <label>탈퇴할 회원<select value={withdrawMemberId} onChange={event => setWithdrawMemberId(event.target.value)}><option value="">회원을 선택해주세요</option>{withdrawableMembers.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}{activePosition[member.id] ? ` · ${positionLabels[activePosition[member.id]]}` : ""}</option>)}</select></label>
+      <button className="danger-button" type="button" disabled={!withdrawMemberId} onClick={() => { const member = withdrawableMembers.find(item => item.id === withdrawMemberId); if (member) withdrawMember(member); }}>회원 탈퇴</button>
+      {withdrawnMembers.length > 0 && <div className="withdrawn-member-list"><h3>탈퇴 회원 {withdrawnMembers.length}명</h3><div className="member-list">{withdrawnMembers.map(member => <div key={member.id}><div><b>{memberDisplayName(member)}</b><small>기존 활동 기록 보관 중</small></div><button className="member-restore-button" type="button" onClick={() => changeStatus(member.id, "ACTIVE")}>복구</button></div>)}</div></div>}
+    </div></details>}
     {canManage && <details className="management-panel"><summary>기본 당번 관리</summary>
       <p className="muted">새 일정을 만들 때 선택된 회원이 해당 당번으로 자동 배정됩니다.</p>
       {(["VEST", "WATER"] as DutyType[]).map(dutyType => <div className="duty-card" key={dutyType}>
@@ -135,10 +153,8 @@ export default function MembersPage() {
     <section><h2>회원 {currentMembers.length}명</h2><div className="member-list">{currentMembers.map(member => {
       const position = activePosition[member.id];
       const fixedRole = member.system_role === "ADMIN" ? "관리자" : position === "DIRECTOR" || position === "COACH" ? positionLabels[position] : null;
-      const canWithdraw = fixedRole === null && member.id !== me?.id;
-      return <div className={member.status === "RESTING" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.status === "RESTING" ? "휴식 중 · " : ""}{member.nickname ? "" : "닉네임 미설정 · "}{fixedRole ?? (position ? positionLabels[position] : "일반 회원")}</small></div><div className="member-actions">{fixedRole ? <span className="fixed-role">{fixedRole}</span> : canManage ? <select value={position ?? "MEMBER"} onChange={event => changePosition(member.id, event.target.value === "MEMBER" ? null : event.target.value as Position)}><option value="MEMBER">회원</option><option value="PRESIDENT">회장</option><option value="CAPTAIN">주장</option><option value="VICE_CAPTAIN">부주장</option><option value="TREASURER">총무</option></select> : <span>{position ? positionLabels[position] : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={member.status === "RESTING"} disabled={role !== "ADMIN" && member.system_role === "ADMIN"} onChange={event => changeStatus(member.id, event.target.checked ? "RESTING" : "ACTIVE")} />휴식</label>}{canManage && <button className="member-withdraw-button" type="button" disabled={!canWithdraw} onClick={() => withdrawMember(member)}>탈퇴</button>}</div></div>;
+      return <div className={member.status === "RESTING" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.status === "RESTING" ? "휴식 중 · " : ""}{member.nickname ? "" : "닉네임 미설정 · "}{fixedRole ?? (position ? positionLabels[position] : "일반 회원")}</small></div><div className="member-actions">{fixedRole ? <span className="fixed-role">{fixedRole}</span> : canManage ? <select value={position ?? "MEMBER"} onChange={event => changePosition(member.id, event.target.value === "MEMBER" ? null : event.target.value as Position)}><option value="MEMBER">회원</option><option value="PRESIDENT">회장</option><option value="CAPTAIN">주장</option><option value="VICE_CAPTAIN">부주장</option><option value="TREASURER">총무</option></select> : <span>{position ? positionLabels[position] : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={member.status === "RESTING"} disabled={role !== "ADMIN" && member.system_role === "ADMIN"} onChange={event => changeStatus(member.id, event.target.checked ? "RESTING" : "ACTIVE")} />휴식</label>}</div></div>;
     })}</div></section>
-    {canManage && withdrawnMembers.length > 0 && <details className="management-panel withdrawn-members"><summary>탈퇴 회원 {withdrawnMembers.length}명</summary><div className="member-list">{withdrawnMembers.map(member => <div key={member.id}><div><b>{memberDisplayName(member)}</b><small>기존 활동 기록 보관 중</small></div><button className="member-restore-button" type="button" onClick={() => changeStatus(member.id, "ACTIVE")}>복구</button></div>)}</div></details>}
     <BottomNav />
   </main>;
 }
