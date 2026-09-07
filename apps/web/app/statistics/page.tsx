@@ -10,7 +10,7 @@ type DutyStat = { member_id: string; nickname: string; assigned: Record<string, 
 type Candidate = { member_id: string; nickname: string; score: number; previous_month_score: number; eligible: boolean; selectable: boolean; exclusion_reason: string | null; rank: number | null; is_tied: boolean };
 type AwardData = { candidates: Candidate[]; winners: { member_id: string; score: number; award_type: string; decision_reason: string | null }[] };
 type StatisticsCategory = "AWARD" | "ATTENDANCE" | "VEST" | "WATER";
-const reasonLabel: Record<string, string> = { INACTIVE: "비활동", NOT_JOINED: "가입 전", EXCLUDED_POSITION: "감독·코치/제외", COOLDOWN: "최근 3개월 수상" };
+const reasonLabel: Record<string, string> = { INACTIVE: "휴식/비활동", NOT_JOINED: "가입 전", EXCLUDED_POSITION: "감독·코치/제외", COOLDOWN: "최근 3개월 수상" };
 const categoryLabels: { value: StatisticsCategory; label: string }[] = [
   { value: "AWARD", label: "이번달 출석왕" },
   { value: "ATTENDANCE", label: "출석률 확인" },

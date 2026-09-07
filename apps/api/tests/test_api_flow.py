@@ -485,7 +485,7 @@ def test_admin_issues_phone_account_and_member_sets_unique_nickname() -> None:
 def test_photo_upload_is_limited_and_content_is_operator_only(tmp_path, monkeypatch) -> None:
     client, session = make_client()
     try:
-        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        admin = add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
         member = add_account(session, name="일반 회원", nickname="일반", login_id="member", role=SystemRole.MEMBER)
         admin_headers = auth_headers(client, "admin")
         member_headers = auth_headers(client, "member")
@@ -580,10 +580,10 @@ def test_korean_month_boundary_is_used_for_statistics() -> None:
         session.close()
 
 
-def test_resting_member_is_excluded_from_attendance_and_upcoming_duties() -> None:
+def test_resting_member_can_log_in_but_is_excluded_from_attendance_and_upcoming_duties() -> None:
     client, session = make_client()
     try:
-        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        admin = add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
         member = add_account(session, name="휴식 회원", nickname="휴식", login_id="resting", role=SystemRole.MEMBER)
         headers = auth_headers(client, "admin")
         assert client.put(
@@ -620,10 +620,11 @@ def test_resting_member_is_excluded_from_attendance_and_upcoming_duties() -> Non
             },
         ).json()
         paused = client.patch(
-            f"/members/{member.id}", headers=headers, json={"status": "INACTIVE"}
+            f"/members/{member.id}", headers=headers, json={"status": "RESTING"}
         )
         assert paused.status_code == 200
-        assert paused.json()["status"] == "INACTIVE"
+        assert paused.json()["status"] == "RESTING"
+        assert auth_headers(client, "resting")
         assert session.scalar(select(DefaultDutyAssignment).where(
             DefaultDutyAssignment.member_id == member.id,
         )) is not None
@@ -653,6 +654,15 @@ def test_resting_member_is_excluded_from_attendance_and_upcoming_duties() -> Non
             EventDutyAssignment.event_id == future_event["id"],
             EventDutyAssignment.member_id == member.id,
         )) is not None
+
+        admin_paused = client.patch(
+            f"/members/{admin.id}", headers=headers, json={"status": "RESTING"}
+        )
+        assert admin_paused.status_code == 200
+        assert client.get("/members", headers=headers).status_code == 200
+        assert client.patch(
+            f"/members/{admin.id}", headers=headers, json={"status": "ACTIVE"}
+        ).status_code == 200
     finally:
         app.dependency_overrides.clear()
         session.close()

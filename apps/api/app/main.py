@@ -78,7 +78,7 @@ def current_member(
     except jwt.InvalidTokenError as error:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid token") from error
     member = session.get(Member, member_id)
-    if member is None or member.status.value != "ACTIVE":
+    if member is None or member.status not in (MemberStatus.ACTIVE, MemberStatus.RESTING):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="inactive or missing member")
     account = session.scalar(select(Account).where(Account.member_id == member.id))
     if account is None or account.status != AccountStatus.ACTIVE:
@@ -266,8 +266,8 @@ def update_member(member_id: str, payload: MemberUpdate, actor: Member = Depends
         raise HTTPException(status_code=403, detail="only admins can change system roles")
     if payload.status is not None and member.system_role == SystemRole.ADMIN and actor.system_role != SystemRole.ADMIN:
         raise HTTPException(status_code=403, detail="관리자 상태는 관리자만 변경할 수 있습니다.")
-    if payload.status == MemberStatus.INACTIVE and actor.id == member_id:
-        raise HTTPException(status_code=422, detail="자신의 계정은 휴식 상태로 변경할 수 없습니다.")
+    if payload.status in (MemberStatus.INACTIVE, MemberStatus.LEFT) and actor.id == member_id:
+        raise HTTPException(status_code=422, detail="자신의 계정은 비활성 또는 탈퇴 상태로 변경할 수 없습니다.")
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(member, field, value)
     if payload.status is not None:

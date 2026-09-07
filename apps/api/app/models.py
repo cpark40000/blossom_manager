@@ -18,6 +18,7 @@ class SystemRole(StrEnum):
 
 class MemberStatus(StrEnum):
     ACTIVE = "ACTIVE"
+    RESTING = "RESTING"
     INACTIVE = "INACTIVE"
     LEFT = "LEFT"
 
