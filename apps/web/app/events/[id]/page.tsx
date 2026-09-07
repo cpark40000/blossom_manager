@@ -79,7 +79,7 @@ export default function EventDetailPage() {
       {canConfirm && !isFutureEvent && <Link className="button" href={`/events/${id}/attendance`}>출석 수정</Link>}
     </div> : canConfirm && !isFutureEvent ? <Link className="button" href={`/events/${id}/attendance`}>수동 출석 입력·확정</Link> : <p className="muted">{isFutureEvent ? "미래 일정은 당일부터 출석을 입력할 수 있습니다." : "아직 출석이 확정되지 않았습니다."}</p>}</section>
     <section><h2>사진</h2><label className="upload-button">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p></section>
-    {me && <DutyManager eventId={id} members={members.filter(member => member.status === "ACTIVE")} role={me.system_role} canRecordFulfillment={!isFutureEvent} />}
+    {me && <DutyManager eventId={id} members={members.filter(member => member.status === "ACTIVE")} canRecordFulfillment={!isFutureEvent} />}
     {message && <p className="notice">{message}</p>}
     <div className="event-actions"><Link className="secondary-button" href="/calendar">캘린더로</Link>{canDelete && <button className="danger-button" onClick={deleteEvent} disabled={deleting}>{deleting ? "삭제 중…" : "일정 삭제"}</button>}</div>
   </main>;

@@ -94,6 +94,12 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
             DefaultDutyAssignment.member_id == low_score_member.id,
         ))
         assert saved_default is not None
+        default_vest = client.put(
+            "/duties/defaults/VEST",
+            headers=headers,
+            json={"member_ids": [member.id]},
+        )
+        assert default_vest.status_code == 200
 
         me = client.get("/auth/me", headers=headers)
         assert me.status_code == 200
@@ -185,12 +191,6 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         assert record.confirmed_by == admin.id
         assert record.confirmed_at is not None
 
-        assigned = client.put(
-            f"/events/{event_id}/duties/VEST/assignments",
-            headers=headers,
-            json={"member_ids": [member.id]},
-        )
-        assert assigned.status_code == 200
         member_headers = auth_headers(client, "member")
         low_score_headers = auth_headers(client, "low-score")
         forbidden_default = client.put(
@@ -309,6 +309,17 @@ def test_future_event_rejects_attendance_and_duty_fulfillment() -> None:
                 "end_at": (start_at + timedelta(hours=2)).isoformat(),
             },
         ).json()
+        fixed_duty = client.put(
+            "/duties/defaults/WATER",
+            headers=admin_headers,
+            json={"member_ids": [member.id]},
+        )
+        assert fixed_duty.status_code == 200
+        assert session.scalar(select(EventDutyAssignment).where(
+            EventDutyAssignment.event_id == event["id"],
+            EventDutyAssignment.duty_type == "WATER",
+            EventDutyAssignment.member_id == member.id,
+        )) is not None
 
         attendance = client.put(
             f"/events/{event['id']}/attendance",
@@ -466,6 +477,11 @@ def test_photo_upload_is_limited_and_content_is_operator_only(tmp_path, monkeypa
         member = add_account(session, name="일반 회원", nickname="일반", login_id="member", role=SystemRole.MEMBER)
         admin_headers = auth_headers(client, "admin")
         member_headers = auth_headers(client, "member")
+        assert client.put(
+            "/duties/defaults/VEST",
+            headers=admin_headers,
+            json={"member_ids": [member.id]},
+        ).status_code == 200
         start_at = datetime.now(timezone.utc) - timedelta(days=2)
         event = client.post(
             "/events",
@@ -500,11 +516,6 @@ def test_photo_upload_is_limited_and_content_is_operator_only(tmp_path, monkeypa
             f"/events/{event['id']}/attendance",
             headers=admin_headers,
             json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
-        ).status_code == 200
-        assert client.put(
-            f"/events/{event['id']}/duties/VEST/assignments",
-            headers=admin_headers,
-            json={"member_ids": [member.id]},
         ).status_code == 200
         assert client.post(
             f"/events/{event['id']}/duties/fulfillments",

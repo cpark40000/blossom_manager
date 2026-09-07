@@ -19,7 +19,7 @@ from app.database import SessionLocal
 from app.config import club_timezone, cors_origin_regex, cors_origins, max_photo_bytes
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
-from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
+from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
 from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
@@ -317,6 +317,24 @@ def set_default_duty_assignments(
         DefaultDutyAssignment(duty_type=duty_type, member_id=member_id, assigned_by=actor.id)
         for member_id in member_ids
     )
+    today = datetime.now(CLUB_TIMEZONE).date()
+    scheduled_events = list(session.scalars(select(Event).where(Event.status == EventStatus.SCHEDULED)))
+    upcoming_event_ids = [event.id for event in scheduled_events if event_local_date(event.start_at) >= today]
+    if upcoming_event_ids:
+        session.query(EventDutyAssignment).filter(
+            EventDutyAssignment.event_id.in_(upcoming_event_ids),
+            EventDutyAssignment.duty_type == duty_type,
+        ).delete(synchronize_session=False)
+        session.add_all(
+            EventDutyAssignment(
+                event_id=event_id,
+                duty_type=duty_type,
+                member_id=member_id,
+                assigned_by=actor.id,
+            )
+            for event_id in upcoming_event_ids
+            for member_id in member_ids
+        )
     session.commit()
     return DutyMembers(member_ids=sorted(member_ids))
 
@@ -449,20 +467,6 @@ def get_event_duties(event_id: str, _: Member = Depends(current_member), session
     assignments = list(session.scalars(select(EventDutyAssignment).where(EventDutyAssignment.event_id == event_id)))
     fulfillments = list(session.scalars(select(EventDutyFulfillment).where(EventDutyFulfillment.event_id == event_id)))
     return DutyOverview(assignments=assignments, fulfillments=fulfillments)
-
-
-@app.put("/events/{event_id}/duties/{duty_type}/assignments")
-def set_duty_assignments(event_id: str, duty_type: DutyType, payload: DutyMembers, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
-    if session.get(Event, event_id) is None:
-        raise HTTPException(status_code=404, detail="event not found")
-    member_ids = set(payload.member_ids)
-    existing_member_ids = set(session.scalars(select(Member.id).where(Member.id.in_(member_ids)))) if member_ids else set()
-    if existing_member_ids != member_ids:
-        raise HTTPException(status_code=404, detail="one or more members not found")
-    session.query(EventDutyAssignment).filter_by(event_id=event_id, duty_type=duty_type).delete()
-    session.add_all(EventDutyAssignment(event_id=event_id, duty_type=duty_type, member_id=member_id, assigned_by=actor.id) for member_id in member_ids)
-    session.commit()
-    return {"assigned": len(member_ids)}
 
 
 @app.post("/events/{event_id}/duties/fulfillments", status_code=status.HTTP_201_CREATED)
