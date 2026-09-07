@@ -140,6 +140,9 @@ def login(payload: LoginRequest, session: Session = Depends(get_session)) -> Tok
     account = session.scalar(select(Account).where(Account.login_id == payload.login_id))
     if account is None or account.status != AccountStatus.ACTIVE or not verify_password(payload.password, account.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials")
+    member = session.get(Member, account.member_id)
+    if member is None or member.status not in (MemberStatus.ACTIVE, MemberStatus.RESTING):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials")
     account.last_login_at = datetime.now(timezone.utc)
     session.commit()
     return TokenResponse(access_token=create_access_token(account.member_id), must_change_password=account.must_change_password)

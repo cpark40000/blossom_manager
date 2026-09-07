@@ -46,6 +46,8 @@ export default function MembersPage() {
   }
   useEffect(() => { load(); }, []);
   const canManage = role === "ADMIN" || role === "OPERATOR";
+  const currentMembers = useMemo(() => members.filter(member => member.status !== "LEFT"), [members]);
+  const withdrawnMembers = useMemo(() => members.filter(member => member.status === "LEFT"), [members]);
   const activePosition = useMemo(() => positions.reduce<Record<string, Position>>((result, item) => {
     if ((!item.ended_at || item.ended_at >= today) && !result[item.member_id]) result[item.member_id] = item.position;
     return result;
@@ -102,6 +104,11 @@ export default function MembersPage() {
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "회원 상태를 변경하지 못했습니다."); }
   }
 
+  async function withdrawMember(member: Member) {
+    if (!window.confirm(`${memberDisplayName(member)} 회원을 탈퇴 처리할까요?\n기존 출석과 당번 기록은 유지됩니다.`)) return;
+    await changeStatus(member.id, "LEFT");
+  }
+
   async function saveDefaultDuty(dutyType: DutyType) {
     try {
       await apiFetch(`/duties/defaults/${dutyType}`, { method: "PUT", body: JSON.stringify({ member_ids: defaultDuties[dutyType] }) });
@@ -141,7 +148,11 @@ export default function MembersPage() {
         <button className="small-button" type="button" onClick={() => saveDefaultDuty(dutyType)}>기본 배정 저장</button>
       </div>)}
     </details>}
-    <section><h2>회원 {members.length}명</h2><div className="member-list">{members.map(member => <div className={member.status === "RESTING" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.status === "RESTING" ? "휴식 중 · " : ""}{member.nickname ? "" : "닉네임 미설정 · "}{activePosition[member.id] ? positionLabels[activePosition[member.id]] : "일반 회원"}</small></div><div className="member-actions">{role === "ADMIN" ? <select value={member.system_role} onChange={e => changeRole(member.id, e.target.value as Role)}><option value="MEMBER">회원</option><option value="OPERATOR">운영진</option><option value="ADMIN">관리자</option></select> : <span>{member.system_role === "OPERATOR" ? "운영진" : member.system_role === "ADMIN" ? "관리자" : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={member.status === "RESTING"} disabled={role !== "ADMIN" && member.system_role === "ADMIN"} onChange={event => changeStatus(member.id, event.target.checked ? "RESTING" : "ACTIVE")} />휴식</label>}</div></div>)}</div></section>
+    <section><h2>회원 {currentMembers.length}명</h2><div className="member-list">{currentMembers.map(member => {
+      const canWithdraw = member.id !== me?.id && (role === "ADMIN" || member.system_role !== "ADMIN");
+      return <div className={member.status === "RESTING" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.status === "RESTING" ? "휴식 중 · " : ""}{member.nickname ? "" : "닉네임 미설정 · "}{activePosition[member.id] ? positionLabels[activePosition[member.id]] : "일반 회원"}</small></div><div className="member-actions">{role === "ADMIN" ? <select value={member.system_role} onChange={e => changeRole(member.id, e.target.value as Role)}><option value="MEMBER">회원</option><option value="OPERATOR">운영진</option><option value="ADMIN">관리자</option></select> : <span>{member.system_role === "OPERATOR" ? "운영진" : member.system_role === "ADMIN" ? "관리자" : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={member.status === "RESTING"} disabled={role !== "ADMIN" && member.system_role === "ADMIN"} onChange={event => changeStatus(member.id, event.target.checked ? "RESTING" : "ACTIVE")} />휴식</label>}{canManage && <button className="member-withdraw-button" type="button" disabled={!canWithdraw} onClick={() => withdrawMember(member)}>탈퇴</button>}</div></div>;
+    })}</div></section>
+    {canManage && withdrawnMembers.length > 0 && <details className="management-panel withdrawn-members"><summary>탈퇴 회원 {withdrawnMembers.length}명</summary><div className="member-list">{withdrawnMembers.map(member => <div key={member.id}><div><b>{memberDisplayName(member)}</b><small>기존 활동 기록 보관 중</small></div><button className="member-restore-button" type="button" onClick={() => changeStatus(member.id, "ACTIVE")}>복구</button></div>)}</div></details>}
     <BottomNav />
   </main>;
 }

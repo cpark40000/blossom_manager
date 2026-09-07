@@ -585,6 +585,7 @@ def test_resting_member_can_log_in_but_is_excluded_from_attendance_and_upcoming_
     try:
         admin = add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
         member = add_account(session, name="휴식 회원", nickname="휴식", login_id="resting", role=SystemRole.MEMBER)
+        operator = add_account(session, name="운영진", nickname="운영진", login_id="operator", role=SystemRole.OPERATOR)
         headers = auth_headers(client, "admin")
         assert client.put(
             "/duties/defaults/WATER",
@@ -624,7 +625,7 @@ def test_resting_member_can_log_in_but_is_excluded_from_attendance_and_upcoming_
         )
         assert paused.status_code == 200
         assert paused.json()["status"] == "RESTING"
-        assert auth_headers(client, "resting")
+        member_headers = auth_headers(client, "resting")
         assert session.scalar(select(DefaultDutyAssignment).where(
             DefaultDutyAssignment.member_id == member.id,
         )) is not None
@@ -663,6 +664,23 @@ def test_resting_member_can_log_in_but_is_excluded_from_attendance_and_upcoming_
         assert client.patch(
             f"/members/{admin.id}", headers=headers, json={"status": "ACTIVE"}
         ).status_code == 200
+
+        assert client.patch(
+            f"/members/{operator.id}", headers=member_headers, json={"status": "LEFT"}
+        ).status_code == 403
+        operator_headers = auth_headers(client, "operator")
+        withdrawn = client.patch(
+            f"/members/{member.id}", headers=operator_headers, json={"status": "LEFT"}
+        )
+        assert withdrawn.status_code == 200
+        assert withdrawn.json()["status"] == "LEFT"
+        assert client.post(
+            "/auth/login", json={"login_id": "resting", "password": "password123"}
+        ).status_code == 401
+        restored = client.patch(
+            f"/members/{member.id}", headers=operator_headers, json={"status": "ACTIVE"}
+        )
+        assert restored.status_code == 200
     finally:
         app.dependency_overrides.clear()
         session.close()
