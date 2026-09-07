@@ -165,6 +165,17 @@ class AttendanceRecord(Timestamped, Base):
     __table_args__ = (UniqueConstraint("event_id", "member_id", name="uq_attendance_event_member"),)
 
 
+class DefaultDutyAssignment(Timestamped, Base):
+    __tablename__ = "default_duty_assignments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    duty_type: Mapped[DutyType] = mapped_column(Enum(DutyType), nullable=False)
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+    assigned_by: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+
+    __table_args__ = (UniqueConstraint("duty_type", "member_id", name="uq_default_duty_member"),)
+
+
 class EventDutyAssignment(Timestamped, Base):
     __tablename__ = "event_duty_assignments"
 

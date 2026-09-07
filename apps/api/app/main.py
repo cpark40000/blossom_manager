@@ -19,7 +19,7 @@ from app.database import SessionLocal
 from app.config import club_timezone, cors_origin_regex, cors_origins, max_photo_bytes
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
-from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
+from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
 from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
@@ -280,6 +280,38 @@ def create_venue(payload: VenueCreate, _: Member = Depends(require_roles(SystemR
     return venue
 
 
+@app.get("/duties/defaults/{duty_type}", response_model=DutyMembers)
+def get_default_duty_assignments(
+    duty_type: DutyType,
+    _: Member = Depends(current_member),
+    session: Session = Depends(get_session),
+) -> DutyMembers:
+    member_ids = list(session.scalars(
+        select(DefaultDutyAssignment.member_id).where(DefaultDutyAssignment.duty_type == duty_type)
+    ))
+    return DutyMembers(member_ids=member_ids)
+
+
+@app.put("/duties/defaults/{duty_type}", response_model=DutyMembers)
+def set_default_duty_assignments(
+    duty_type: DutyType,
+    payload: DutyMembers,
+    actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> DutyMembers:
+    member_ids = set(payload.member_ids)
+    existing_member_ids = set(session.scalars(select(Member.id).where(Member.id.in_(member_ids)))) if member_ids else set()
+    if existing_member_ids != member_ids:
+        raise HTTPException(status_code=404, detail="one or more members not found")
+    session.query(DefaultDutyAssignment).filter_by(duty_type=duty_type).delete()
+    session.add_all(
+        DefaultDutyAssignment(duty_type=duty_type, member_id=member_id, assigned_by=actor.id)
+        for member_id in member_ids
+    )
+    session.commit()
+    return DutyMembers(member_ids=sorted(member_ids))
+
+
 @app.get("/events", response_model=list[EventResponse])
 def list_events(from_at: datetime | None = None, to_at: datetime | None = None, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[Event]:
     statement = select(Event).order_by(Event.start_at)
@@ -303,6 +335,17 @@ def create_event(payload: EventCreate, actor: Member = Depends(current_member), 
     event = Event(**payload.model_dump(), created_by=actor.id)
     session.add(event)
     try:
+        session.flush()
+        defaults = list(session.scalars(select(DefaultDutyAssignment)))
+        session.add_all(
+            EventDutyAssignment(
+                event_id=event.id,
+                duty_type=default.duty_type,
+                member_id=default.member_id,
+                assigned_by=default.assigned_by,
+            )
+            for default in defaults
+        )
         session.commit()
     except IntegrityError as error:
         session.rollback()

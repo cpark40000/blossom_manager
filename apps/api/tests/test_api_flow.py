@@ -7,7 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.main import app, get_session
-from app.models import Account, AttendanceRecord, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole
+from app.models import Account, AttendanceRecord, DefaultDutyAssignment, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, SystemRole
 from app.security import hash_password
 
 
@@ -82,6 +82,19 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         )
         headers = auth_headers(client, "admin")
 
+        default_duty = client.put(
+            "/duties/defaults/WATER",
+            headers=headers,
+            json={"member_ids": [low_score_member.id]},
+        )
+        assert default_duty.status_code == 200
+        assert default_duty.json()["member_ids"] == [low_score_member.id]
+        saved_default = session.scalar(select(DefaultDutyAssignment).where(
+            DefaultDutyAssignment.duty_type == "WATER",
+            DefaultDutyAssignment.member_id == low_score_member.id,
+        ))
+        assert saved_default is not None
+
         me = client.get("/auth/me", headers=headers)
         assert me.status_code == 200
         assert me.json()["member"]["system_role"] == "ADMIN"
@@ -128,6 +141,12 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         assert created.status_code == 201
         assert created.json()["start_at"] == "2026-09-02T11:00:00Z"
         event_id = created.json()["id"]
+        automatic_assignment = session.scalar(select(EventDutyAssignment).where(
+            EventDutyAssignment.event_id == event_id,
+            EventDutyAssignment.duty_type == "WATER",
+            EventDutyAssignment.member_id == low_score_member.id,
+        ))
+        assert automatic_assignment is not None
 
         duplicate = client.post(
             "/events",
@@ -165,6 +184,13 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         )
         assert assigned.status_code == 200
         member_headers = auth_headers(client, "member")
+        low_score_headers = auth_headers(client, "low-score")
+        forbidden_default = client.put(
+            "/duties/defaults/WATER",
+            headers=low_score_headers,
+            json={"member_ids": [member.id]},
+        )
+        assert forbidden_default.status_code == 403
         privileged_account = client.post(
             "/members",
             headers=member_headers,
@@ -181,7 +207,7 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         )
         assert fulfilled.status_code == 201
         overview = client.get(f"/events/{event_id}/duties", headers=headers).json()
-        assert len(overview["assignments"]) == 1
+        assert len(overview["assignments"]) == 2
         assert len(overview["fulfillments"]) == 1
         stats = client.get("/statistics/duties", headers=headers).json()
         member_stats = next(item for item in stats if item["member_id"] == member.id)

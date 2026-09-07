@@ -7,8 +7,10 @@ import BottomNav from "../components/BottomNav";
 import { ApiError, apiFetch, Member, memberDisplayName, Role } from "../lib/api";
 
 type Position = "DIRECTOR" | "COACH" | "CAPTAIN" | "VICE_CAPTAIN" | "TREASURER";
+type DutyType = "VEST" | "WATER";
 type Assignment = { id: string; member_id: string; position: Position; started_at: string; ended_at: string | null };
 const positionLabels: Record<Position, string> = { DIRECTOR: "감독", COACH: "코치", CAPTAIN: "주장", VICE_CAPTAIN: "부주장", TREASURER: "총무" };
+const dutyLabels: Record<DutyType, string> = { VEST: "조끼", WATER: "물" };
 
 export default function MembersPage() {
   const router = useRouter();
@@ -22,11 +24,19 @@ export default function MembersPage() {
   const [nickname, setNickname] = useState("");
   const [nicknameAvailable, setNicknameAvailable] = useState<boolean | null>(null);
   const [positionForm, setPositionForm] = useState<{ member_id: string; position: Position; started_at: string }>({ member_id: "", position: "CAPTAIN", started_at: `${new Date().getFullYear()}-01-01` });
+  const [defaultDuties, setDefaultDuties] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
 
   async function load() {
     try {
-      const [loadedMembers, loadedPositions, session] = await Promise.all([apiFetch<Member[]>("/members"), apiFetch<Assignment[]>("/positions"), apiFetch<{ member: Member }>("/auth/me")]);
+      const [loadedMembers, loadedPositions, session, vestDefaults, waterDefaults] = await Promise.all([
+        apiFetch<Member[]>("/members"),
+        apiFetch<Assignment[]>("/positions"),
+        apiFetch<{ member: Member }>("/auth/me"),
+        apiFetch<{ member_ids: string[] }>("/duties/defaults/VEST"),
+        apiFetch<{ member_ids: string[] }>("/duties/defaults/WATER"),
+      ]);
       setMembers(loadedMembers); setPositions(loadedPositions); setRole(session.member.system_role); setMe(session.member);
+      setDefaultDuties({ VEST: vestDefaults.member_ids, WATER: waterDefaults.member_ids });
       setNickname(current => current || session.member.nickname || "");
       setPositionForm(current => ({ ...current, member_id: current.member_id || loadedMembers[0]?.id || "" }));
     } catch (cause) {
@@ -83,6 +93,14 @@ export default function MembersPage() {
     catch (cause) { setMessage(cause instanceof Error ? cause.message : "권한을 변경하지 못했습니다."); }
   }
 
+  async function saveDefaultDuty(dutyType: DutyType) {
+    try {
+      await apiFetch(`/duties/defaults/${dutyType}`, { method: "PUT", body: JSON.stringify({ member_ids: defaultDuties[dutyType] }) });
+      setMessage(`새 일정의 기본 ${dutyLabels[dutyType]} 당번을 저장했습니다.`);
+      await load();
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "기본 당번을 저장하지 못했습니다."); }
+  }
+
   return <main><header><p>계정·직책</p><h1>회원 관리</h1></header>
     {message && <p className="notice">{message}</p>}
     <details className="management-panel" open={!me?.nickname}><summary>내 닉네임 설정</summary><form className="form" onSubmit={saveNickname}>
@@ -103,6 +121,17 @@ export default function MembersPage() {
       <label>적용 시작일<input type="date" value={positionForm.started_at} onChange={e => setPositionForm(current => ({ ...current, started_at: e.target.value }))} /></label>
       <button disabled={!positionForm.member_id}>직책 저장</button>
     </form></details>}
+    {canManage && <details className="management-panel"><summary>기본 당번 관리</summary>
+      <p className="muted">새 일정을 만들 때 선택된 회원이 해당 당번으로 자동 배정됩니다.</p>
+      {(["VEST", "WATER"] as DutyType[]).map(dutyType => <div className="duty-card" key={dutyType}>
+        <h3>{dutyLabels[dutyType]} 당번</h3>
+        <div className="member-checks">{members.filter(member => member.status === "ACTIVE").map(member => <label key={member.id}>
+          <input type="checkbox" checked={defaultDuties[dutyType].includes(member.id)} onChange={event => setDefaultDuties(current => ({ ...current, [dutyType]: event.target.checked ? [...current[dutyType], member.id] : current[dutyType].filter(id => id !== member.id) }))} />
+          {memberDisplayName(member)}
+        </label>)}</div>
+        <button className="small-button" type="button" onClick={() => saveDefaultDuty(dutyType)}>기본 배정 저장</button>
+      </div>)}
+    </details>}
     <section><h2>회원 {members.length}명</h2><div className="member-list">{members.map(member => <div key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.nickname ? "" : "닉네임 미설정 · "}{activePosition[member.id] ? positionLabels[activePosition[member.id]] : "일반 회원"}</small></div>{role === "ADMIN" ? <select value={member.system_role} onChange={e => changeRole(member.id, e.target.value as Role)}><option value="MEMBER">회원</option><option value="OPERATOR">운영진</option><option value="ADMIN">관리자</option></select> : <span>{member.system_role === "OPERATOR" ? "운영진" : member.system_role === "ADMIN" ? "관리자" : "회원"}</span>}</div>)}</div></section>
     <BottomNav />
   </main>;
