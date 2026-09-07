@@ -208,12 +208,13 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
             },
         )
         assert privileged_account.status_code == 403
-        fulfilled = client.post(
-            f"/events/{event_id}/duties/fulfillments",
-            headers=member_headers,
-            json={"member_id": member.id, "duty_type": "WATER"},
+        fulfilled = client.put(
+            f"/events/{event_id}/duties/WATER/fulfillments",
+            headers=low_score_headers,
+            json={"member_ids": [member.id]},
         )
-        assert fulfilled.status_code == 201
+        assert fulfilled.status_code == 200
+        assert fulfilled.json()["recorded"] == 1
         overview = client.get(f"/events/{event_id}/duties", headers=headers).json()
         assert len(overview["assignments"]) == 2
         assert len(overview["fulfillments"]) == 1
@@ -322,6 +323,12 @@ def test_future_event_rejects_attendance_and_duty_fulfillment() -> None:
             json={"member_id": member.id, "duty_type": "WATER"},
         )
         assert fulfillment.status_code == 409
+        bulk_fulfillment = client.put(
+            f"/events/{event['id']}/duties/WATER/fulfillments",
+            headers=member_headers,
+            json={"member_ids": [member.id]},
+        )
+        assert bulk_fulfillment.status_code == 409
 
         existing = EventDutyFulfillment(
             event_id=event["id"],

@@ -484,6 +484,47 @@ def add_duty_fulfillment(event_id: str, payload: DutyFulfillmentCreate, actor: M
     return DutyFulfillmentResponse.model_validate(fulfillment)
 
 
+@app.put("/events/{event_id}/duties/{duty_type}/fulfillments")
+def set_duty_fulfillments(
+    event_id: str,
+    duty_type: DutyType,
+    payload: DutyMembers,
+    actor: Member = Depends(current_member),
+    session: Session = Depends(get_session),
+) -> dict[str, int]:
+    event = session.get(Event, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    ensure_event_is_not_future(event)
+    member_ids = set(payload.member_ids)
+    existing_member_ids = set(session.scalars(select(Member.id).where(Member.id.in_(member_ids)))) if member_ids else set()
+    if existing_member_ids != member_ids:
+        raise HTTPException(status_code=404, detail="one or more members not found")
+
+    current = list(session.scalars(select(EventDutyFulfillment).where(
+        EventDutyFulfillment.event_id == event_id,
+        EventDutyFulfillment.duty_type == duty_type,
+    )))
+    removals = [item for item in current if item.member_id not in member_ids]
+    if actor.system_role == SystemRole.MEMBER and any(item.recorded_by != actor.id for item in removals):
+        raise HTTPException(status_code=403, detail="cannot remove another member's record")
+
+    current_member_ids = {item.member_id for item in current}
+    for item in removals:
+        session.delete(item)
+    session.add_all(
+        EventDutyFulfillment(
+            event_id=event_id,
+            duty_type=duty_type,
+            member_id=member_id,
+            recorded_by=actor.id,
+        )
+        for member_id in member_ids - current_member_ids
+    )
+    session.commit()
+    return {"recorded": len(member_ids)}
+
+
 @app.delete("/events/{event_id}/duties/fulfillments/{fulfillment_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_duty_fulfillment(event_id: str, fulfillment_id: str, actor: Member = Depends(current_member), session: Session = Depends(get_session)) -> None:
     fulfillment = session.get(EventDutyFulfillment, fulfillment_id)
