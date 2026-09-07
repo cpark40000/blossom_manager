@@ -44,11 +44,9 @@ export default function DutyManager({ eventId, members, canRecordFulfillment }: 
     {(["VEST", "WATER"] as DutyType[]).map(type => {
       const assigned = overview.assignments.filter(item => item.duty_type === type).map(item => item.member_id);
       const fulfilled = fulfillmentDraft[type];
-      const confirmed = overview.fulfillments.filter(item => item.duty_type === type).map(item => item.member_id);
       const substituteIds = fulfilled.filter(id => !assigned.includes(id));
       const others = members.filter(member => !assigned.includes(member.id) && !fulfilled.includes(member.id));
-      const hasChanges = fulfilled.length !== confirmed.length || fulfilled.some(id => !confirmed.includes(id));
-      return <div className="duty-card" key={type}><div className="duty-card-heading"><h3>{labels[type]} 당번</h3><button className="duty-confirm" disabled={!canRecordFulfillment || !hasChanges} onClick={() => confirmFulfillment(type)}>확정</button></div>
+      return <div className="duty-card" key={type}><div className="duty-card-heading"><h3>{labels[type]} 당번</h3><button className="duty-confirm" disabled={!canRecordFulfillment || fulfilled.length === 0} onClick={() => confirmFulfillment(type)}>확정</button></div>
         <p className="duty-label">실제 수행자</p><div className="chips">{assigned.length ? assigned.map(memberId => {
           const member = members.find(item => item.id === memberId); const done = fulfilled.includes(memberId);
           return <button disabled={!canRecordFulfillment} className={done ? "done" : ""} onClick={() => toggleFulfillment(type, memberId)} key={memberId}>{done ? "✓ " : ""}{member ? memberDisplayName(member) : "회원"}</button>;
