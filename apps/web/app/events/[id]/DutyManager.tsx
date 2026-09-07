@@ -46,9 +46,10 @@ export default function DutyManager({ eventId, members, role, canRecordFulfillme
   }
 
   async function confirmFulfillment(type: DutyType) {
+    setMessage("");
     try {
       await apiFetch(`/events/${eventId}/duties/${type}/fulfillments`, { method: "PUT", body: JSON.stringify({ member_ids: fulfillmentDraft[type] }) });
-      await reload(); setMessage(`${labels[type]} 수행자를 확정했습니다.`);
+      await reload();
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : "수행자를 확정하지 못했습니다."); }
   }
 
