@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ApiError, apiFetch, AttendanceRecord, Event, formatEventDate, isFutureEventDate, Member, memberDisplayName } from "../../../lib/api";
+import { ApiError, apiFetch, AttendanceRecord, Event, formatEventDate, isFutureEventDate, Member } from "../../../lib/api";
 
 export default function ManualAttendancePage() {
   const { id } = useParams<{ id: string }>();
@@ -62,7 +62,7 @@ export default function ManualAttendancePage() {
       const isSelected = selected.includes(member.id);
       return <button type="button" disabled={isFutureEvent} aria-pressed={isSelected} className={`attendance-person${isSelected ? " selected" : ""}`} onClick={() => toggleAttendance(member.id)} key={member.id}>
         <span className="attendance-check">{isSelected ? "✓" : ""}</span>
-        <span><b>{memberDisplayName(member)}</b></span>
+        <span><b>{member.name}</b></span>
       </button>;
     })}</div>
     {message && <p className="notice">{message}</p>}
