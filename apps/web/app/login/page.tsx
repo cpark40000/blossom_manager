@@ -32,7 +32,7 @@ export default function LoginPage() {
   return <main className="auth-page">
     <header><p>블라썸 풋살</p><h1>로그인</h1></header>
     <form className="card form" onSubmit={submit}>
-      <label>아이디<input value={loginId} onChange={event => setLoginId(event.target.value)} autoComplete="username" required /></label>
+      <label>아이디 (핸드폰 번호)<input value={loginId} onChange={event => setLoginId(event.target.value)} autoComplete="username" required /></label>
       <label>비밀번호<input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" required /></label>
       {error && <p className="error">{error}</p>}
       <button disabled={loading}>{loading ? "로그인 중…" : "로그인"}</button>
