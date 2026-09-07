@@ -90,6 +90,8 @@ nav .active{color:#e11d48;font-weight:700}
 .stats-list strong{color:#e11d48}
 .stats-list .duty-stat{grid-template-columns:80px 1fr}
 .duty-stat span{font-size:12px;color:#64748b}
+.helper-title{margin:24px 0 10px;font-size:17px}
+.helper-title span{color:#e11d48}
 .candidate-list{display:grid;gap:8px}
 .candidate-list label{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:13px;font-size:13px}
 .candidate-list label span{grid-column:2/4;color:#64748b}
