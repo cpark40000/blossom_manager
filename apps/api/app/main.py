@@ -191,12 +191,13 @@ def create_member(payload: MemberCreate, actor: Member = Depends(require_roles(S
     try:
         session.add(member)
         session.flush()
-        session.add(Account(
-            member_id=member.id,
-            login_id=payload.login_id,
-            password_hash=hash_password(INITIAL_MEMBER_PASSWORD),
-            must_change_password=False,
-        ))
+        if payload.login_id is not None:
+            session.add(Account(
+                member_id=member.id,
+                login_id=payload.login_id,
+                password_hash=hash_password(INITIAL_MEMBER_PASSWORD),
+                must_change_password=False,
+            ))
         session.commit()
     except IntegrityError as error:
         session.rollback()

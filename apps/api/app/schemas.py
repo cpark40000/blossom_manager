@@ -35,7 +35,7 @@ class MemberCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     nickname: str | None = Field(default=None, min_length=1, max_length=100)
     system_role: SystemRole = SystemRole.MEMBER
-    login_id: str = Field(min_length=10, max_length=11)
+    login_id: str | None = Field(default=None, min_length=10, max_length=11)
 
     @field_validator("name", "nickname")
     @classmethod
@@ -44,7 +44,9 @@ class MemberCreate(BaseModel):
 
     @field_validator("login_id", mode="before")
     @classmethod
-    def normalize_phone_login(cls, value: str) -> str:
+    def normalize_phone_login(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
         compact = "".join(character for character in value if character not in " -()")
         if not compact.isdigit() or len(compact) not in {10, 11}:
             raise ValueError("login_id must be a 10 or 11 digit phone number")

@@ -109,6 +109,14 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         )
         assert duplicate_member.status_code == 409
 
+        pending_member = client.post(
+            "/members",
+            headers=headers,
+            json={"name": "전화번호 미정 회원"},
+        )
+        assert pending_member.status_code == 201
+        assert session.scalar(select(Account).where(Account.member_id == pending_member.json()["id"])) is None
+
         captain = client.post(
             f"/members/{member.id}/positions",
             headers=headers,

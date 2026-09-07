@@ -23,6 +23,7 @@ class MemberStatus(StrEnum):
 
 
 class Position(StrEnum):
+    PRESIDENT = "PRESIDENT"
     DIRECTOR = "DIRECTOR"
     COACH = "COACH"
     CAPTAIN = "CAPTAIN"

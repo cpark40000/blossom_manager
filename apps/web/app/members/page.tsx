@@ -6,10 +6,10 @@ import Link from "next/link";
 import BottomNav from "../components/BottomNav";
 import { ApiError, apiFetch, Member, memberDisplayName, Role } from "../lib/api";
 
-type Position = "DIRECTOR" | "COACH" | "CAPTAIN" | "VICE_CAPTAIN" | "TREASURER";
+type Position = "PRESIDENT" | "DIRECTOR" | "COACH" | "CAPTAIN" | "VICE_CAPTAIN" | "TREASURER";
 type DutyType = "VEST" | "WATER";
 type Assignment = { id: string; member_id: string; position: Position; started_at: string; ended_at: string | null };
-const positionLabels: Record<Position, string> = { DIRECTOR: "감독", COACH: "코치", CAPTAIN: "주장", VICE_CAPTAIN: "부주장", TREASURER: "총무" };
+const positionLabels: Record<Position, string> = { PRESIDENT: "회장", DIRECTOR: "감독", COACH: "코치", CAPTAIN: "주장", VICE_CAPTAIN: "부주장", TREASURER: "총무" };
 const dutyLabels: Record<DutyType, string> = { VEST: "조끼", WATER: "물" };
 
 export default function MembersPage() {
@@ -56,7 +56,7 @@ export default function MembersPage() {
     try {
       await apiFetch("/members", { method: "POST", body: JSON.stringify({ ...form, system_role: "MEMBER" }) });
       setForm({ name: "", login_id: "" });
-      setMessage("회원 계정을 발급했습니다. 초기 비밀번호는 1234입니다."); await load();
+      setMessage(form.login_id ? "회원 계정을 발급했습니다. 초기 비밀번호는 1234입니다." : "전화번호 없이 회원을 등록했습니다. 계정은 전화번호 등록 후 발급할 수 있습니다."); await load();
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "회원 계정을 만들지 못했습니다."); }
   }
 
@@ -111,9 +111,9 @@ export default function MembersPage() {
     </form></details>
     {canManage && <details className="management-panel"><summary>새 회원 계정 발급</summary><form className="form" onSubmit={createMember}>
       <label>이름<input required value={form.name} onChange={e => setForm(current => ({ ...current, name: e.target.value }))} /></label>
-      <label>휴대폰 번호<input type="tel" inputMode="numeric" autoComplete="tel" placeholder="010-1234-5678" required value={form.login_id} onChange={e => setForm(current => ({ ...current, login_id: e.target.value }))} /></label>
-      <p className="muted">가입일은 발급일로 자동 저장됩니다. 로그인 아이디는 휴대폰 번호이며 초기 비밀번호는 1234입니다.</p>
-      <button>계정 발급</button>
+      <label>휴대폰 번호 (선택)<input type="tel" inputMode="numeric" autoComplete="tel" placeholder="나중에 입력 가능" value={form.login_id} onChange={e => setForm(current => ({ ...current, login_id: e.target.value }))} /></label>
+      <p className="muted">전화번호가 없어도 회원 명단에 먼저 등록할 수 있습니다. 전화번호를 입력하면 로그인 아이디로 사용되며 초기 비밀번호는 1234입니다.</p>
+      <button>회원 등록</button>
     </form></details>}
     {canManage && <details className="management-panel"><summary>운영진 직책 변경</summary><form className="form" onSubmit={assignPosition}>
       <label>회원<select value={positionForm.member_id} onChange={e => setPositionForm(current => ({ ...current, member_id: e.target.value }))}>{members.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}</option>)}</select></label>
