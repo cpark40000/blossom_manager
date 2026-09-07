@@ -120,6 +120,10 @@ nav .active{color:#e11d48;font-weight:700}
 .member-list{display:grid;gap:8px}
 .member-list>div{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:13px}
 .member-list>div>div{display:grid;gap:4px}
+.member-list>div.resting{opacity:.65;background:#f1f5f9}
+.member-list .member-actions{display:flex;align-items:center;gap:8px}
+.member-list .rest-toggle{display:flex;align-items:center;gap:4px;font-size:12px;color:#475569;white-space:nowrap}
+.member-list .rest-toggle input{width:16px;height:16px;accent-color:#e11d48}
 .member-list small{color:#64748b}
 .member-list select{border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:7px}
 .member-list span{font-size:12px;color:#64748b}

@@ -42,10 +42,11 @@ export default function DutyManager({ eventId, members, canRecordFulfillment }: 
 
   return <section><h2>조끼·물 당번</h2><p className="muted">고정 당번을 선택하거나, 실제로 가져온 다른 회원을 대타로 선택할 수 있습니다.</p>
     {(["VEST", "WATER"] as DutyType[]).map(type => {
-      const assigned = overview.assignments.filter(item => item.duty_type === type).map(item => item.member_id);
+      const activeMemberIds = new Set(members.map(member => member.id));
+      const assigned = overview.assignments.filter(item => item.duty_type === type && activeMemberIds.has(item.member_id)).map(item => item.member_id);
       const fulfilled = fulfillmentDraft[type];
       const confirmed = overview.fulfillments.filter(item => item.duty_type === type).map(item => item.member_id);
-      const substituteIds = fulfilled.filter(id => !assigned.includes(id));
+      const substituteIds = fulfilled.filter(id => activeMemberIds.has(id) && !assigned.includes(id));
       const others = members.filter(member => !assigned.includes(member.id) && !fulfilled.includes(member.id));
       const hasChanges = fulfilled.length !== confirmed.length || fulfilled.some(id => !confirmed.includes(id));
       const isConfirmed = fulfilled.length > 0 && !hasChanges;

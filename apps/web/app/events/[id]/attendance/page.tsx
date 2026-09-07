@@ -28,7 +28,8 @@ export default function ManualAttendancePage() {
         .filter(member => member.status === "ACTIVE")
         .sort((left, right) => left.name.localeCompare(right.name, "ko"));
       setMembers(eligibleMembers);
-      setSelected(records.filter(record => record.status === "PRESENT").map(record => record.member_id));
+      const eligibleMemberIds = new Set(eligibleMembers.map(member => member.id));
+      setSelected(records.filter(record => record.status === "PRESENT" && eligibleMemberIds.has(record.member_id)).map(record => record.member_id));
       if (isFutureEventDate(loadedEvent.start_at)) setMessage("미래 일정은 출석을 입력할 수 없습니다. 일정 당일부터 입력해주세요.");
     }).catch(reason => {
       if (reason instanceof ApiError && reason.status === 401) router.replace("/login");

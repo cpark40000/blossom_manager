@@ -5,6 +5,7 @@ export function apiBaseUrl(): string {
 }
 
 export type Role = "ADMIN" | "OPERATOR" | "MEMBER";
+export type MemberStatus = "ACTIVE" | "INACTIVE";
 export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED" | "UNKNOWN";
 
 export type Member = {
@@ -12,7 +13,7 @@ export type Member = {
   name: string;
   nickname: string | null;
   system_role: Role;
-  status: string;
+  status: MemberStatus;
   joined_at: string;
 };
 

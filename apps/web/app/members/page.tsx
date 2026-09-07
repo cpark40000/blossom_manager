@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import BottomNav from "../components/BottomNav";
-import { ApiError, apiFetch, Member, memberDisplayName, Role } from "../lib/api";
+import { ApiError, apiFetch, Member, memberDisplayName, MemberStatus, Role } from "../lib/api";
 
 type Position = "PRESIDENT" | "DIRECTOR" | "COACH" | "CAPTAIN" | "VICE_CAPTAIN" | "TREASURER";
 type DutyType = "VEST" | "WATER";
@@ -93,6 +93,14 @@ export default function MembersPage() {
     catch (cause) { setMessage(cause instanceof Error ? cause.message : "권한을 변경하지 못했습니다."); }
   }
 
+  async function changeStatus(memberId: string, status: MemberStatus) {
+    try {
+      await apiFetch(`/members/${memberId}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      setMessage(status === "INACTIVE" ? "회원을 휴식 상태로 변경했습니다." : "회원을 활동 상태로 변경했습니다.");
+      await load();
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "회원 상태를 변경하지 못했습니다."); }
+  }
+
   async function saveDefaultDuty(dutyType: DutyType) {
     try {
       await apiFetch(`/duties/defaults/${dutyType}`, { method: "PUT", body: JSON.stringify({ member_ids: defaultDuties[dutyType] }) });
@@ -132,7 +140,7 @@ export default function MembersPage() {
         <button className="small-button" type="button" onClick={() => saveDefaultDuty(dutyType)}>기본 배정 저장</button>
       </div>)}
     </details>}
-    <section><h2>회원 {members.length}명</h2><div className="member-list">{members.map(member => <div key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.nickname ? "" : "닉네임 미설정 · "}{activePosition[member.id] ? positionLabels[activePosition[member.id]] : "일반 회원"}</small></div>{role === "ADMIN" ? <select value={member.system_role} onChange={e => changeRole(member.id, e.target.value as Role)}><option value="MEMBER">회원</option><option value="OPERATOR">운영진</option><option value="ADMIN">관리자</option></select> : <span>{member.system_role === "OPERATOR" ? "운영진" : member.system_role === "ADMIN" ? "관리자" : "회원"}</span>}</div>)}</div></section>
+    <section><h2>회원 {members.length}명</h2><div className="member-list">{members.map(member => <div className={member.status === "INACTIVE" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.status === "INACTIVE" ? "휴식 중 · " : ""}{member.nickname ? "" : "닉네임 미설정 · "}{activePosition[member.id] ? positionLabels[activePosition[member.id]] : "일반 회원"}</small></div><div className="member-actions">{role === "ADMIN" ? <select value={member.system_role} onChange={e => changeRole(member.id, e.target.value as Role)}><option value="MEMBER">회원</option><option value="OPERATOR">운영진</option><option value="ADMIN">관리자</option></select> : <span>{member.system_role === "OPERATOR" ? "운영진" : member.system_role === "ADMIN" ? "관리자" : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={member.status === "INACTIVE"} disabled={member.id === me?.id || (role !== "ADMIN" && member.system_role === "ADMIN")} onChange={event => changeStatus(member.id, event.target.checked ? "INACTIVE" : "ACTIVE")} />휴식</label>}</div></div>)}</div></section>
     <BottomNav />
   </main>;
 }

@@ -578,3 +578,81 @@ def test_korean_month_boundary_is_used_for_statistics() -> None:
     finally:
         app.dependency_overrides.clear()
         session.close()
+
+
+def test_resting_member_is_excluded_from_attendance_and_upcoming_duties() -> None:
+    client, session = make_client()
+    try:
+        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        member = add_account(session, name="휴식 회원", nickname="휴식", login_id="resting", role=SystemRole.MEMBER)
+        headers = auth_headers(client, "admin")
+        assert client.put(
+            "/duties/defaults/WATER",
+            headers=headers,
+            json={"member_ids": [member.id]},
+        ).status_code == 200
+
+        future_start = datetime.now(timezone.utc) + timedelta(days=2)
+        future_event = client.post(
+            "/events",
+            headers=headers,
+            json={
+                "title": "휴식 이후 미래 일정",
+                "event_type": "TRAINING",
+                "start_at": future_start.isoformat(),
+                "end_at": (future_start + timedelta(hours=2)).isoformat(),
+            },
+        ).json()
+        assert session.scalar(select(EventDutyAssignment).where(
+            EventDutyAssignment.event_id == future_event["id"],
+            EventDutyAssignment.member_id == member.id,
+        )) is not None
+
+        past_start = datetime.now(timezone.utc) - timedelta(days=2)
+        past_event = client.post(
+            "/events",
+            headers=headers,
+            json={
+                "title": "휴식 상태 입력 검증",
+                "event_type": "TRAINING",
+                "start_at": past_start.isoformat(),
+                "end_at": (past_start + timedelta(hours=2)).isoformat(),
+            },
+        ).json()
+        paused = client.patch(
+            f"/members/{member.id}", headers=headers, json={"status": "INACTIVE"}
+        )
+        assert paused.status_code == 200
+        assert paused.json()["status"] == "INACTIVE"
+        assert session.scalar(select(DefaultDutyAssignment).where(
+            DefaultDutyAssignment.member_id == member.id,
+        )) is not None
+        assert session.scalar(select(EventDutyAssignment).where(
+            EventDutyAssignment.event_id == future_event["id"],
+            EventDutyAssignment.member_id == member.id,
+        )) is None
+
+        attendance = client.put(
+            f"/events/{past_event['id']}/attendance",
+            headers=headers,
+            json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
+        )
+        assert attendance.status_code == 409
+        fulfillment = client.put(
+            f"/events/{past_event['id']}/duties/WATER/fulfillments",
+            headers=headers,
+            json={"member_ids": [member.id]},
+        )
+        assert fulfillment.status_code == 409
+
+        resumed = client.patch(
+            f"/members/{member.id}", headers=headers, json={"status": "ACTIVE"}
+        )
+        assert resumed.status_code == 200
+        assert session.scalar(select(EventDutyAssignment).where(
+            EventDutyAssignment.event_id == future_event["id"],
+            EventDutyAssignment.member_id == member.id,
+        )) is not None
+    finally:
+        app.dependency_overrides.clear()
+        session.close()

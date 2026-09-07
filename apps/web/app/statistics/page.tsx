@@ -66,7 +66,7 @@ export default function StatisticsPage() {
     [attendance, displayName],
   );
   const waterDefaultMembers = useMemo(
-    () => members.filter(member => waterDefaultMemberIds.includes(member.id)),
+    () => members.filter(member => member.status === "ACTIVE" && waterDefaultMemberIds.includes(member.id)),
     [members, waterDefaultMemberIds],
   );
   const waterHelpers = useMemo(

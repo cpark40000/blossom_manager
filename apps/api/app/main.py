@@ -264,8 +264,35 @@ def update_member(member_id: str, payload: MemberUpdate, actor: Member = Depends
         raise HTTPException(status_code=403, detail="members can only update their own nickname")
     if payload.system_role is not None and actor.system_role != SystemRole.ADMIN:
         raise HTTPException(status_code=403, detail="only admins can change system roles")
+    if payload.status is not None and member.system_role == SystemRole.ADMIN and actor.system_role != SystemRole.ADMIN:
+        raise HTTPException(status_code=403, detail="관리자 상태는 관리자만 변경할 수 있습니다.")
+    if payload.status == MemberStatus.INACTIVE and actor.id == member_id:
+        raise HTTPException(status_code=422, detail="자신의 계정은 휴식 상태로 변경할 수 없습니다.")
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(member, field, value)
+    if payload.status is not None:
+        today = datetime.now(CLUB_TIMEZONE).date()
+        scheduled_events = list(session.scalars(select(Event).where(Event.status == EventStatus.SCHEDULED)))
+        upcoming_event_ids = [event.id for event in scheduled_events if event_local_date(event.start_at) >= today]
+        if upcoming_event_ids:
+            session.query(EventDutyAssignment).filter(
+                EventDutyAssignment.event_id.in_(upcoming_event_ids),
+                EventDutyAssignment.member_id == member.id,
+            ).delete(synchronize_session=False)
+            if payload.status == MemberStatus.ACTIVE:
+                defaults = list(session.scalars(select(DefaultDutyAssignment).where(
+                    DefaultDutyAssignment.member_id == member.id,
+                )))
+                session.add_all(
+                    EventDutyAssignment(
+                        event_id=event_id,
+                        duty_type=default.duty_type,
+                        member_id=member.id,
+                        assigned_by=actor.id,
+                    )
+                    for event_id in upcoming_event_ids
+                    for default in defaults
+                )
     try:
         session.commit()
     except IntegrityError as error:
@@ -312,6 +339,16 @@ def set_default_duty_assignments(
     existing_member_ids = set(session.scalars(select(Member.id).where(Member.id.in_(member_ids)))) if member_ids else set()
     if existing_member_ids != member_ids:
         raise HTTPException(status_code=404, detail="one or more members not found")
+    current_member_ids = set(session.scalars(select(DefaultDutyAssignment.member_id).where(
+        DefaultDutyAssignment.duty_type == duty_type,
+    )))
+    new_member_ids = member_ids - current_member_ids
+    active_new_member_ids = set(session.scalars(select(Member.id).where(
+        Member.id.in_(new_member_ids),
+        Member.status == MemberStatus.ACTIVE,
+    ))) if new_member_ids else set()
+    if active_new_member_ids != new_member_ids:
+        raise HTTPException(status_code=409, detail="휴식 중인 회원은 당번으로 지정할 수 없습니다.")
     session.query(DefaultDutyAssignment).filter_by(duty_type=duty_type).delete()
     session.add_all(
         DefaultDutyAssignment(duty_type=duty_type, member_id=member_id, assigned_by=actor.id)
@@ -363,7 +400,11 @@ def create_event(payload: EventCreate, actor: Member = Depends(current_member), 
     session.add(event)
     try:
         session.flush()
-        defaults = list(session.scalars(select(DefaultDutyAssignment)))
+        defaults = list(session.scalars(
+            select(DefaultDutyAssignment)
+            .join(Member, Member.id == DefaultDutyAssignment.member_id)
+            .where(Member.status == MemberStatus.ACTIVE)
+        ))
         session.add_all(
             EventDutyAssignment(
                 event_id=event.id,
@@ -454,8 +495,11 @@ def save_attendance(event_id: str, payload: AttendanceBatch, actor: Member = Dep
         raise HTTPException(status_code=404, detail="event not found")
     ensure_event_is_not_future(event)
     for item in payload.records:
-        if session.get(Member, item.member_id) is None:
+        member = session.get(Member, item.member_id)
+        if member is None:
             raise HTTPException(status_code=404, detail=f"member not found: {item.member_id}")
+        if member.status != MemberStatus.ACTIVE:
+            raise HTTPException(status_code=409, detail="휴식 중인 회원은 출석을 입력할 수 없습니다.")
         record = session.scalar(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id, AttendanceRecord.member_id == item.member_id))
         if record is None:
             record = AttendanceRecord(event_id=event_id, member_id=item.member_id, status=item.status)
@@ -487,8 +531,11 @@ def add_duty_fulfillment(event_id: str, payload: DutyFulfillmentCreate, actor: M
     if event is None:
         raise HTTPException(status_code=404, detail="event not found")
     ensure_event_is_not_future(event)
-    if session.get(Member, payload.member_id) is None:
+    member = session.get(Member, payload.member_id)
+    if member is None:
         raise HTTPException(status_code=404, detail="member not found")
+    if member.status != MemberStatus.ACTIVE:
+        raise HTTPException(status_code=409, detail="휴식 중인 회원은 당번 수행자로 기록할 수 없습니다.")
     fulfillment = EventDutyFulfillment(event_id=event_id, duty_type=payload.duty_type, member_id=payload.member_id, recorded_by=actor.id)
     session.add(fulfillment)
     try:
@@ -512,20 +559,26 @@ def set_duty_fulfillments(
     if event is None:
         raise HTTPException(status_code=404, detail="event not found")
     ensure_event_is_not_future(event)
-    member_ids = set(payload.member_ids)
-    existing_member_ids = set(session.scalars(select(Member.id).where(Member.id.in_(member_ids)))) if member_ids else set()
-    if existing_member_ids != member_ids:
-        raise HTTPException(status_code=404, detail="one or more members not found")
-
     current = list(session.scalars(select(EventDutyFulfillment).where(
         EventDutyFulfillment.event_id == event_id,
         EventDutyFulfillment.duty_type == duty_type,
     )))
+    member_ids = set(payload.member_ids)
+    existing_member_ids = set(session.scalars(select(Member.id).where(Member.id.in_(member_ids)))) if member_ids else set()
+    if existing_member_ids != member_ids:
+        raise HTTPException(status_code=404, detail="one or more members not found")
+    current_member_ids = {item.member_id for item in current}
+    new_member_ids = member_ids - current_member_ids
+    active_new_member_ids = set(session.scalars(select(Member.id).where(
+        Member.id.in_(new_member_ids),
+        Member.status == MemberStatus.ACTIVE,
+    ))) if new_member_ids else set()
+    if active_new_member_ids != new_member_ids:
+        raise HTTPException(status_code=409, detail="휴식 중인 회원은 당번 수행자로 기록할 수 없습니다.")
     removals = [item for item in current if item.member_id not in member_ids]
     if actor.system_role == SystemRole.MEMBER and any(item.recorded_by != actor.id for item in removals):
         raise HTTPException(status_code=403, detail="cannot remove another member's record")
 
-    current_member_ids = {item.member_id for item in current}
     for item in removals:
         session.delete(item)
     session.add_all(
