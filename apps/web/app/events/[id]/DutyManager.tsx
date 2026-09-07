@@ -43,7 +43,6 @@ export default function DutyManager({ eventId, members, role, canRecordFulfillme
   }
 
   return <section><h2>조끼·물 당번</h2><p className="muted">당번이 아니어도 실제로 가져온 회원을 대타로 기록할 수 있습니다.</p>
-    {!canRecordFulfillment && <p className="notice">미래 일정은 당번 사전 지정만 가능하며, 실제 수행자는 일정 당일부터 입력할 수 있습니다.</p>}
     {(["VEST", "WATER"] as DutyType[]).map(type => {
       const assigned = overview.assignments.filter(item => item.duty_type === type).map(item => item.member_id);
       const fulfilled = overview.fulfillments.filter(item => item.duty_type === type).map(item => item.member_id);
