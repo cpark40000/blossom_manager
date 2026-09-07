@@ -22,6 +22,15 @@ def cors_origins() -> list[str]:
     return [origin.strip() for origin in configured.split(",") if origin.strip()]
 
 
+def cors_origin_regex() -> str | None:
+    configured = os.getenv("CORS_ORIGIN_REGEX")
+    if configured is not None:
+        return configured or None
+    if os.getenv("APP_ENV", "development") == "production":
+        return None
+    return r"^https?://(?:localhost|127\.0\.0\.1|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?$"
+
+
 def max_photo_bytes() -> int:
     return int(os.getenv("MAX_PHOTO_BYTES", str(10 * 1024 * 1024)))
 

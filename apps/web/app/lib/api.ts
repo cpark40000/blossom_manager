@@ -1,4 +1,8 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+export function apiBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
+  if (typeof window !== "undefined") return `${window.location.protocol}//${window.location.hostname}:8000`;
+  return "http://127.0.0.1:8000";
+}
 
 export type Role = "ADMIN" | "OPERATOR" | "MEMBER";
 export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED" | "UNKNOWN";
@@ -63,7 +67,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   const headers = new Headers(options.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const response = await fetch(`${API_URL}${path}`, { ...options, headers, cache: "no-store" });
+  const response = await fetch(`${apiBaseUrl()}${path}`, { ...options, headers, cache: "no-store" });
   if (response.status === 401) clearToken();
   if (!response.ok) {
     const body = await response.json().catch(() => null);

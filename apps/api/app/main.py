@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.config import club_timezone, cors_origins, max_photo_bytes
+from app.config import club_timezone, cors_origin_regex, cors_origins, max_photo_bytes
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
@@ -32,6 +32,7 @@ INITIAL_MEMBER_PASSWORD = "1234"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
+    allow_origin_regex=cors_origin_regex(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

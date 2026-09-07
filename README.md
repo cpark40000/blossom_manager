@@ -69,7 +69,7 @@ cd apps/api
 uv run --group dev pytest
 uv run alembic upgrade head
 uv run python -m app.bootstrap --name "관리자 이름" --nickname "관리자" --login-id admin --password "8자 이상 비밀번호"
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload --host 0.0.0.0
 
 # Web
 cd apps/web
@@ -78,6 +78,8 @@ npm run dev
 ```
 
 브라우저에서 `http://localhost:3000/login`에 접속해 위에서 만든 관리자 계정으로 로그인한다. API 문서는 `http://127.0.0.1:8000/docs`에서 확인할 수 있다. API 주소를 바꿀 때는 Web 실행 환경에 `NEXT_PUBLIC_API_URL`을 설정한다.
+
+같은 네트워크의 다른 기기에서는 `http://<서버 Mac의 IP>:3000`으로 접속한다. 개발 모드에서는 Web과 API가 모든 네트워크 인터페이스에 바인딩되고, Web은 접속한 호스트의 8000번 포트를 API 주소로 자동 사용한다. 고정 API 도메인이나 포트를 사용할 때만 `NEXT_PUBLIC_API_URL`을 설정한다. macOS 방화벽에서 Node.js와 Python의 수신 연결 허용이 필요할 수 있다.
 
 운영 환경은 `.env.example`을 참고해 `POSTGRES_PASSWORD`, 32자 이상의 `AUTH_SECRET`, 실제 Web 주소에 맞는 `CORS_ORIGINS`를 설정한 뒤 `docker compose up -d --build`로 실행한다. 운영 모드에서는 기본 개발 비밀키로 API가 시작되지 않는다.
 

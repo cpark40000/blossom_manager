@@ -22,6 +22,7 @@ services:
       DATABASE_URL: postgresql+psycopg://blossom:${POSTGRES_PASSWORD}@postgres:5432/blossom
       AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      CORS_ORIGIN_REGEX: ${CORS_ORIGIN_REGEX:-}
       CLUB_TIMEZONE: ${CLUB_TIMEZONE:-Asia/Seoul}
       STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
       STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
@@ -42,7 +43,7 @@ services:
     build:
       context: ./apps/web
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
     restart: unless-stopped
     ports:
       - "3000:3000"
