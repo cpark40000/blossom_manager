@@ -10,13 +10,19 @@ const labels: Record<DutyType, string> = { VEST: "조끼", WATER: "물" };
 
 export default function DutyManager({ eventId, members, canRecordFulfillment }: { eventId: string; members: Member[]; canRecordFulfillment: boolean }) {
   const [overview, setOverview] = useState<Overview>({ assignments: [], fulfillments: [] });
+  const [defaultDutyMemberIds, setDefaultDutyMemberIds] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
   const [fulfillmentDraft, setFulfillmentDraft] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
   const [substitute, setSubstitute] = useState<Record<DutyType, string>>({ VEST: "", WATER: "" });
   const [message, setMessage] = useState("");
 
   async function reload() {
-    const loaded = await apiFetch<Overview>(`/events/${eventId}/duties`);
+    const [loaded, vestDefaults, waterDefaults] = await Promise.all([
+      apiFetch<Overview>(`/events/${eventId}/duties`),
+      apiFetch<{ member_ids: string[] }>("/duties/defaults/VEST"),
+      apiFetch<{ member_ids: string[] }>("/duties/defaults/WATER"),
+    ]);
     setOverview(loaded);
+    setDefaultDutyMemberIds({ VEST: vestDefaults.member_ids, WATER: waterDefaults.member_ids });
     setFulfillmentDraft({
       VEST: loaded.fulfillments.filter(item => item.duty_type === "VEST").map(item => item.member_id),
       WATER: loaded.fulfillments.filter(item => item.duty_type === "WATER").map(item => item.member_id),
@@ -43,7 +49,8 @@ export default function DutyManager({ eventId, members, canRecordFulfillment }: 
   return <section><h2>조끼·물 당번</h2><p className="muted">고정 당번을 선택하거나, 실제로 가져온 다른 회원을 대타로 선택할 수 있습니다.</p>
     {(["VEST", "WATER"] as DutyType[]).map(type => {
       const activeMemberIds = new Set(members.map(member => member.id));
-      const assigned = overview.assignments.filter(item => item.duty_type === type && activeMemberIds.has(item.member_id)).map(item => item.member_id);
+      const defaultIds = new Set(defaultDutyMemberIds[type]);
+      const assigned = members.filter(member => defaultIds.has(member.id)).map(member => member.id);
       const fulfilled = fulfillmentDraft[type];
       const confirmed = overview.fulfillments.filter(item => item.duty_type === type).map(item => item.member_id);
       const substituteIds = fulfilled.filter(id => activeMemberIds.has(id) && !assigned.includes(id));
