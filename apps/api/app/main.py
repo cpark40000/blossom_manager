@@ -20,7 +20,7 @@ from app.config import club_timezone, cors_origin_regex, cors_origins, max_photo
 from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
-from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
@@ -117,7 +117,8 @@ def dashboard(_: Member = Depends(current_member), session: Session = Depends(ge
             unconfirmed.append(event)
     duty_unassigned = sum((event.id, duty) not in assignment_keys for event in upcoming for duty in DutyType)
     photo_count = session.query(EventPhoto).count()
-    current_month = date(now.year, now.month, 1)
+    local_today = datetime.now(CLUB_TIMEZONE).date()
+    current_month = local_today.replace(day=1)
     award_winner_count = session.query(AttendanceAward).filter_by(award_month=current_month).count()
     return {
         "attendance_unconfirmed": len(unconfirmed),
@@ -190,7 +191,12 @@ def nickname_availability(
 def create_member(payload: MemberCreate, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> Member:
     if payload.system_role != SystemRole.MEMBER and actor.system_role != SystemRole.ADMIN:
         raise HTTPException(status_code=403, detail="only admins can create privileged accounts")
-    member = Member(name=payload.name, nickname=payload.nickname, joined_at=date.today(), system_role=payload.system_role)
+    member = Member(
+        name=payload.name,
+        nickname=payload.nickname,
+        joined_at=datetime.now(CLUB_TIMEZONE).date(),
+        system_role=payload.system_role,
+    )
     try:
         session.add(member)
         session.flush()
@@ -207,6 +213,59 @@ def create_member(payload: MemberCreate, actor: Member = Depends(require_roles(S
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="nickname or phone number already exists") from error
     session.refresh(member)
     return member
+
+
+@app.get("/member-accounts", response_model=list[MemberAccountResponse])
+def list_member_accounts(
+    _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> list[MemberAccountResponse]:
+    return [
+        MemberAccountResponse(
+            member_id=account.member_id,
+            login_id=account.login_id,
+            status=account.status.value,
+        )
+        for account in session.scalars(select(Account).order_by(Account.created_at))
+    ]
+
+
+@app.post(
+    "/members/{member_id}/account",
+    response_model=MemberAccountResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def issue_member_account(
+    member_id: str,
+    payload: MemberAccountCreate,
+    _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> MemberAccountResponse:
+    member = session.get(Member, member_id)
+    if member is None:
+        raise HTTPException(status_code=404, detail="member not found")
+    if member.status in (MemberStatus.INACTIVE, MemberStatus.LEFT):
+        raise HTTPException(status_code=409, detail="비활성 또는 탈퇴 회원에게는 계정을 발급할 수 없습니다.")
+    if session.scalar(select(Account.id).where(Account.member_id == member_id)) is not None:
+        raise HTTPException(status_code=409, detail="이미 로그인 계정이 발급된 회원입니다.")
+    account = Account(
+        member_id=member.id,
+        login_id=payload.login_id,
+        password_hash=hash_password(INITIAL_MEMBER_PASSWORD),
+        must_change_password=False,
+    )
+    session.add(account)
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="이미 사용 중인 휴대폰 번호입니다.") from error
+    session.refresh(account)
+    return MemberAccountResponse(
+        member_id=account.member_id,
+        login_id=account.login_id,
+        status=account.status.value,
+    )
 
 
 @app.get("/positions", response_model=list[PositionResponse])
@@ -816,7 +875,7 @@ def attendance_statistics(year: int, month: int, _: Member = Depends(current_mem
     events = list(session.scalars(select(Event).where(Event.start_at >= start, Event.start_at < end)))
     records = list(session.scalars(select(AttendanceRecord).where(AttendanceRecord.confirmed_at.is_not(None))))
     result = []
-    for member in session.scalars(select(Member).where(Member.status != MemberStatus.RESTING)):
+    for member in session.scalars(select(Member).where(Member.status == MemberStatus.ACTIVE)):
         member_records = {record.event_id: record.status for record in records if record.member_id == member.id}
         rate = calculate_attendance_rate(member.joined_at, member.exclude_from_attendance_rate, [(event.id, event_local_date(event.start_at), event.is_official_attendance, event.status) for event in events], member_records)
         result.append({"member_id": member.id, "eligible_events": rate.eligible_events, "attended_events": rate.attended_events, "attendance_rate": rate.rate})

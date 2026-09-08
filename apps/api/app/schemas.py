@@ -85,6 +85,24 @@ class MemberResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class MemberAccountCreate(BaseModel):
+    login_id: str = Field(min_length=10, max_length=11)
+
+    @field_validator("login_id", mode="before")
+    @classmethod
+    def normalize_phone_login(cls, value: str) -> str:
+        compact = "".join(character for character in value if character not in " -()")
+        if not compact.isdigit() or len(compact) not in {10, 11}:
+            raise ValueError("login_id must be a 10 or 11 digit phone number")
+        return compact
+
+
+class MemberAccountResponse(BaseModel):
+    member_id: str
+    login_id: str
+    status: str
+
+
 class PositionCreate(BaseModel):
     position: Position
     started_at: date

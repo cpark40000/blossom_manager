@@ -7,7 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.main import app, get_session
-from app.models import Account, AttendanceRecord, DefaultDutyAssignment, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, SystemRole
+from app.models import Account, AttendanceRecord, DefaultDutyAssignment, EventDutyAssignment, EventDutyFulfillment, EventPhoto, Member, MemberPosition, MemberStatus, SystemRole
 from app.security import hash_password
 
 
@@ -495,6 +495,100 @@ def test_admin_issues_phone_account_and_member_sets_unique_nickname() -> None:
         )
         assert duplicate_phone.status_code == 409
         assert admin.id != issued_member["id"]
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
+def test_existing_member_can_receive_phone_account_later() -> None:
+    client, session = make_client()
+    try:
+        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        ordinary_member = add_account(
+            session,
+            name="일반 회원",
+            nickname="일반",
+            login_id="ordinary",
+            role=SystemRole.MEMBER,
+        )
+        pending_member = Member(
+            name="전화번호 미정",
+            nickname=None,
+            joined_at=date(2026, 9, 1),
+            system_role=SystemRole.MEMBER,
+        )
+        session.add(pending_member)
+        session.commit()
+        admin_headers = auth_headers(client, "admin")
+
+        accounts = client.get("/member-accounts", headers=admin_headers)
+        assert accounts.status_code == 200
+        assert pending_member.id not in {item["member_id"] for item in accounts.json()}
+
+        issued = client.post(
+            f"/members/{pending_member.id}/account",
+            headers=admin_headers,
+            json={"login_id": "010-1234-5678"},
+        )
+        assert issued.status_code == 201
+        assert issued.json() == {
+            "member_id": pending_member.id,
+            "login_id": "01012345678",
+            "status": "ACTIVE",
+        }
+        assert client.post(
+            "/auth/login", json={"login_id": "01012345678", "password": "1234"}
+        ).status_code == 200
+        assert client.post(
+            f"/members/{pending_member.id}/account",
+            headers=admin_headers,
+            json={"login_id": "01099999999"},
+        ).status_code == 409
+
+        member_headers = auth_headers(client, "ordinary")
+        assert client.get("/member-accounts", headers=member_headers).status_code == 403
+        another_pending = Member(
+            name="다른 미발급 회원",
+            nickname=None,
+            joined_at=date(2026, 9, 1),
+            system_role=SystemRole.MEMBER,
+        )
+        session.add(another_pending)
+        session.commit()
+        assert client.post(
+            f"/members/{another_pending.id}/account",
+            headers=member_headers,
+            json={"login_id": "01099999999"},
+        ).status_code == 403
+        assert ordinary_member.id != pending_member.id
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
+def test_attendance_statistics_only_lists_active_members() -> None:
+    client, session = make_client()
+    try:
+        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        active = add_account(session, name="활동 회원", nickname="활동", login_id="active", role=SystemRole.MEMBER)
+        resting = add_account(session, name="휴식 회원", nickname="휴식", login_id="resting", role=SystemRole.MEMBER)
+        inactive = add_account(session, name="비활성 회원", nickname="비활성", login_id="inactive", role=SystemRole.MEMBER)
+        left = add_account(session, name="탈퇴 회원", nickname="탈퇴", login_id="left", role=SystemRole.MEMBER)
+        resting.status = MemberStatus.RESTING
+        inactive.status = MemberStatus.INACTIVE
+        left.status = MemberStatus.LEFT
+        session.commit()
+
+        stats = client.get(
+            "/statistics/attendance?year=2026&month=9",
+            headers=auth_headers(client, "admin"),
+        )
+        assert stats.status_code == 200
+        member_ids = {item["member_id"] for item in stats.json()}
+        assert active.id in member_ids
+        assert resting.id not in member_ids
+        assert inactive.id not in member_ids
+        assert left.id not in member_ids
     finally:
         app.dependency_overrides.clear()
         session.close()

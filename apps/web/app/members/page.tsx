@@ -9,6 +9,7 @@ import { ApiError, apiFetch, Member, memberDisplayName, MemberStatus, Role } fro
 type Position = "PRESIDENT" | "DIRECTOR" | "COACH" | "CAPTAIN" | "VICE_CAPTAIN" | "TREASURER";
 type DutyType = "VEST" | "WATER";
 type Assignment = { id: string; member_id: string; position: Position; started_at: string; ended_at: string | null };
+type MemberAccount = { member_id: string; login_id: string; status: string };
 const positionLabels: Record<Position, string> = { PRESIDENT: "회장", DIRECTOR: "감독", COACH: "코치", CAPTAIN: "주장", VICE_CAPTAIN: "부주장", TREASURER: "총무" };
 const dutyLabels: Record<DutyType, string> = { VEST: "조끼", WATER: "물" };
 
@@ -31,17 +32,23 @@ export default function MembersPage() {
   const [savedDefaultDuties, setSavedDefaultDuties] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
   const [savingDuty, setSavingDuty] = useState<DutyType | null>(null);
   const [withdrawMemberId, setWithdrawMemberId] = useState("");
+  const [memberAccounts, setMemberAccounts] = useState<MemberAccount[]>([]);
+  const [accountForm, setAccountForm] = useState({ member_id: "", login_id: "" });
+  const [creatingMember, setCreatingMember] = useState(false);
+  const [issuingAccount, setIssuingAccount] = useState(false);
 
   async function load() {
     try {
-      const [loadedMembers, loadedPositions, session, vestDefaults, waterDefaults] = await Promise.all([
+      const session = await apiFetch<{ member: Member }>("/auth/me");
+      const canLoadAccounts = session.member.system_role === "ADMIN" || session.member.system_role === "OPERATOR";
+      const [loadedMembers, loadedPositions, vestDefaults, waterDefaults, loadedAccounts] = await Promise.all([
         apiFetch<Member[]>("/members"),
         apiFetch<Assignment[]>("/positions"),
-        apiFetch<{ member: Member }>("/auth/me"),
         apiFetch<{ member_ids: string[] }>("/duties/defaults/VEST"),
         apiFetch<{ member_ids: string[] }>("/duties/defaults/WATER"),
+        canLoadAccounts ? apiFetch<MemberAccount[]>("/member-accounts") : Promise.resolve([]),
       ]);
-      setMembers(loadedMembers); setPositions(loadedPositions); setRole(session.member.system_role); setMe(session.member);
+      setMembers(loadedMembers); setPositions(loadedPositions); setRole(session.member.system_role); setMe(session.member); setMemberAccounts(loadedAccounts);
       const loadedDefaults = { VEST: vestDefaults.member_ids, WATER: waterDefaults.member_ids };
       setDefaultDuties(loadedDefaults);
       setSavedDefaultDuties(loadedDefaults);
@@ -55,6 +62,10 @@ export default function MembersPage() {
   const canManage = role === "ADMIN" || role === "OPERATOR";
   const currentMembers = useMemo(() => members.filter(member => member.status !== "LEFT"), [members]);
   const withdrawnMembers = useMemo(() => members.filter(member => member.status === "LEFT"), [members]);
+  const membersWithoutAccount = useMemo(() => members.filter(member =>
+    (member.status === "ACTIVE" || member.status === "RESTING")
+    && !memberAccounts.some(account => account.member_id === member.id)
+  ), [memberAccounts, members]);
   const activePosition = useMemo(() => positions.reduce<Record<string, Position>>((result, item) => {
     if (item.started_at <= today && (!item.ended_at || item.ended_at >= today) && !result[item.member_id]) result[item.member_id] = item.position;
     return result;
@@ -70,11 +81,30 @@ export default function MembersPage() {
 
   async function createMember(event: FormEvent) {
     event.preventDefault(); setMessage("");
+    if (creatingMember) return;
+    setCreatingMember(true);
     try {
       await apiFetch("/members", { method: "POST", body: JSON.stringify({ ...form, system_role: "MEMBER" }) });
       setForm({ name: "", login_id: "" });
       setMessage(form.login_id ? "회원 계정을 발급했습니다. 초기 비밀번호는 1234입니다." : "전화번호 없이 회원을 등록했습니다. 계정은 전화번호 등록 후 발급할 수 있습니다."); await load();
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "회원 계정을 만들지 못했습니다."); }
+    finally { setCreatingMember(false); }
+  }
+
+  async function issueAccount(event: FormEvent) {
+    event.preventDefault(); setMessage("");
+    if (issuingAccount || !accountForm.member_id) return;
+    setIssuingAccount(true);
+    try {
+      await apiFetch(`/members/${accountForm.member_id}/account`, {
+        method: "POST",
+        body: JSON.stringify({ login_id: accountForm.login_id }),
+      });
+      setAccountForm({ member_id: "", login_id: "" });
+      setMessage("로그인 계정을 발급했습니다. 초기 비밀번호는 1234입니다.");
+      await load();
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "로그인 계정을 발급하지 못했습니다."); }
+    finally { setIssuingAccount(false); }
   }
 
   async function checkNickname() {
@@ -149,12 +179,21 @@ export default function MembersPage() {
       <div className="action-row"><button type="button" className="secondary-action" onClick={checkNickname}>중복 확인</button><button disabled={nicknameAvailable !== true}>닉네임 저장</button></div>
       <Link className="secondary-button" href="/change-password">비밀번호 변경</Link>
     </form></details>
-    {canManage && <details className="management-panel"><summary>새 회원 계정 발급</summary><form className="form" onSubmit={createMember}>
+    {canManage && <details className="management-panel"><summary>회원·로그인 계정 등록</summary><div className="account-management"><form className="form" onSubmit={createMember}>
+      <h3>새 회원 등록</h3>
       <label>이름<input required value={form.name} onChange={e => setForm(current => ({ ...current, name: e.target.value }))} /></label>
       <label>휴대폰 번호 (선택)<input type="tel" inputMode="numeric" autoComplete="tel" placeholder="나중에 입력 가능" value={form.login_id} onChange={e => setForm(current => ({ ...current, login_id: e.target.value }))} /></label>
       <p className="muted">전화번호가 없어도 회원 명단에 먼저 등록할 수 있습니다. 전화번호를 입력하면 로그인 아이디로 사용되며 초기 비밀번호는 1234입니다.</p>
-      <button>회원 등록</button>
-    </form></details>}
+      <button disabled={creatingMember}>{creatingMember ? "등록 중…" : "회원 등록"}</button>
+    </form>
+      {membersWithoutAccount.length > 0 && <form className="form existing-account-form" onSubmit={issueAccount}>
+        <h3>기존 회원 로그인 계정 발급</h3>
+        <label>회원<select required value={accountForm.member_id} onChange={e => setAccountForm(current => ({ ...current, member_id: e.target.value }))}><option value="">회원을 선택해주세요</option>{membersWithoutAccount.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}</option>)}</select></label>
+        <label>휴대폰 번호<input required type="tel" inputMode="numeric" autoComplete="tel" placeholder="01012345678" value={accountForm.login_id} onChange={e => setAccountForm(current => ({ ...current, login_id: e.target.value }))} /></label>
+        <p className="muted">전화번호를 나중에 받은 회원에게 로그인 아이디와 초기 비밀번호 1234를 발급합니다.</p>
+        <button disabled={issuingAccount}>{issuingAccount ? "발급 중…" : "로그인 계정 발급"}</button>
+      </form>}
+    </div></details>}
     {canManage && <details className="management-panel"><summary>회원 탈퇴 관리</summary><div className="form withdrawal-management">
       <label>탈퇴할 회원<select value={withdrawMemberId} onChange={event => setWithdrawMemberId(event.target.value)}><option value="">회원을 선택해주세요</option>{withdrawableMembers.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}{activePosition[member.id] ? ` · ${positionLabels[activePosition[member.id]]}` : ""}</option>)}</select></label>
       <button className="danger-button" type="button" disabled={!withdrawMemberId} onClick={() => { const member = withdrawableMembers.find(item => item.id === withdrawMemberId); if (member) withdrawMember(member); }}>회원 탈퇴</button>

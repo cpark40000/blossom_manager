@@ -119,6 +119,8 @@ nav .active{color:#e11d48;font-weight:700}
 .management-panel{background:#fff;border-radius:14px;padding:15px;margin-bottom:10px}
 .management-panel summary{font-weight:700;cursor:pointer}
 .management-panel .form{margin-top:16px}
+.account-management>.form+form{border-top:1px solid #e2e8f0;margin-top:20px;padding-top:18px}
+.account-management h3{margin:0;font-size:16px}
 .member-list{display:grid;gap:8px}
 .member-list>div{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:13px}
 .member-list>div>div{display:grid;gap:4px}
