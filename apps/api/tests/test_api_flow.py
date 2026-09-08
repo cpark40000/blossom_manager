@@ -665,6 +665,13 @@ def test_resting_member_can_log_in_but_is_excluded_from_attendance_and_upcoming_
         )
         assert fulfillment.status_code == 409
 
+        attendance_stats = client.get(
+            f"/statistics/attendance?year={past_start.year}&month={past_start.month}",
+            headers=headers,
+        )
+        assert attendance_stats.status_code == 200
+        assert member.id not in {item["member_id"] for item in attendance_stats.json()}
+
         resumed = client.patch(
             f"/members/{member.id}", headers=headers, json={"status": "ACTIVE"}
         )
