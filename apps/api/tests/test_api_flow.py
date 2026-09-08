@@ -280,7 +280,7 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
 
         dashboard = client.get("/dashboard", headers=headers)
         assert dashboard.status_code == 200
-        assert "attendance_unconfirmed" in dashboard.json()
+        assert dashboard.json()["attendance_unconfirmed"] == 1
         assert "upcoming_events" in dashboard.json()
         assert event_id in {event["id"] for event in dashboard.json()["unconfirmed_events"]}
     finally:

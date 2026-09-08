@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ApiError, apiFetch, AttendanceRecord, clubDateTimeLocalValue, clubDateTimeToIso, Event, formatEventDate, isFutureEventDate, Member } from "../../lib/api";
+import { ApiError, apiFetch, AttendanceRecord, clubDateKey, clubDateTimeLocalValue, clubDateTimeToIso, Event, formatEventDate, isFutureEventDate, Member } from "../../lib/api";
 import DutyManager from "./DutyManager";
 
 type Photo = { id: string; storage_key: string; created_at: string };
@@ -120,7 +120,15 @@ export default function EventDetailPage() {
   const isFutureEvent = isFutureEventDate(event.start_at);
   const canEdit = me?.id === event.created_by || canConfirm;
   const canDelete = canEdit;
-  const attendanceConfirmed = attendance.some(record => record.confirmed_at !== null);
+  const eventDate = clubDateKey(new Date(event.start_at));
+  const expectedMemberIds = members
+    .filter(member => member.status === "ACTIVE" && member.joined_at <= eventDate)
+    .map(member => member.id);
+  const confirmedMemberIds = new Set(
+    attendance.filter(record => record.confirmed_at !== null).map(record => record.member_id),
+  );
+  const attendanceConfirmed = expectedMemberIds.length > 0
+    && expectedMemberIds.every(memberId => confirmedMemberIds.has(memberId));
   const attendeeIds = new Set(attendance.filter(record => record.confirmed_at !== null && record.status === "PRESENT").map(record => record.member_id));
   const attendeeNames = members.filter(member => attendeeIds.has(member.id)).sort((left, right) => left.name.localeCompare(right.name, "ko")).map(member => member.name);
   return <main>
