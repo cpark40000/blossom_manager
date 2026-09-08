@@ -526,7 +526,11 @@ def list_venues(_: Member = Depends(current_member), session: Session = Depends(
 def create_venue(payload: VenueCreate, _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> Venue:
     venue = Venue(**payload.model_dump())
     session.add(venue)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="venue name already exists") from error
     session.refresh(venue)
     return venue
 
@@ -688,6 +692,8 @@ def delete_event(event_id: str, actor: Member = Depends(current_member), session
 
 @app.get("/events/{event_id}/attendance")
 def get_attendance(event_id: str, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[dict[str, str | None]]:
+    if session.get(Event, event_id) is None:
+        raise HTTPException(status_code=404, detail="event not found")
     records = session.scalars(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id))
     return [
         {
@@ -774,6 +780,8 @@ def set_duty_fulfillments(
     if event is None:
         raise HTTPException(status_code=404, detail="event not found")
     ensure_event_is_not_future(event)
+    if not payload.member_ids:
+        raise HTTPException(status_code=422, detail="수행자를 한 명 이상 선택해주세요.")
     current = list(session.scalars(select(EventDutyFulfillment).where(
         EventDutyFulfillment.event_id == event_id,
         EventDutyFulfillment.duty_type == duty_type,

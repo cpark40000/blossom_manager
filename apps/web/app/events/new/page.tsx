@@ -56,6 +56,7 @@ function NewEventForm() {
   function changeEventType(value: string) {
     setEventType(value);
     setLesson(value === "LESSON");
+    setOfficial(value === "TRAINING" || value === "LESSON");
   }
 
   return <main><header><p>새 일정</p><h1>일정 등록</h1></header>

@@ -215,8 +215,15 @@ class AttendanceItem(BaseModel):
 
 
 class AttendanceBatch(BaseModel):
-    records: list[AttendanceItem]
+    records: list[AttendanceItem] = Field(min_length=1)
     confirm: bool = True
+
+    @model_validator(mode="after")
+    def validate_unique_members(self):
+        member_ids = [record.member_id for record in self.records]
+        if len(member_ids) != len(set(member_ids)):
+            raise ValueError("attendance records must contain unique member IDs")
+        return self
 
 
 class DutyMembers(BaseModel):

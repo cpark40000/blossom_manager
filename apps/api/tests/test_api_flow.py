@@ -321,6 +321,55 @@ def test_member_cannot_confirm_attendance() -> None:
         session.close()
 
 
+def test_attendance_rejects_empty_duplicate_and_missing_event_requests() -> None:
+    client, session = make_client()
+    try:
+        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        member = add_account(session, name="회원", nickname="회원", login_id="member", role=SystemRole.MEMBER)
+        headers = auth_headers(client, "admin")
+        start = datetime.now(timezone.utc) - timedelta(days=1)
+        event = client.post(
+            "/events",
+            headers=headers,
+            json={
+                "title": "출석 경계 검증",
+                "event_type": "TRAINING",
+                "start_at": start.isoformat(),
+                "end_at": (start + timedelta(hours=2)).isoformat(),
+                "is_official_attendance": True,
+            },
+        ).json()
+
+        assert client.put(
+            f"/events/{event['id']}/attendance",
+            headers=headers,
+            json={"records": []},
+        ).status_code == 422
+        duplicate = client.put(
+            f"/events/{event['id']}/attendance",
+            headers=headers,
+            json={
+                "records": [
+                    {"member_id": member.id, "status": "PRESENT"},
+                    {"member_id": member.id, "status": "ABSENT"},
+                ]
+            },
+        )
+        assert duplicate.status_code == 422
+        assert session.query(AttendanceRecord).filter_by(event_id=event["id"]).count() == 0
+        assert client.get(
+            "/events/missing-event/attendance", headers=headers
+        ).status_code == 404
+        assert client.put(
+            f"/events/{event['id']}/duties/WATER/fulfillments",
+            headers=headers,
+            json={"member_ids": []},
+        ).status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
 def test_future_event_rejects_attendance_and_duty_fulfillment() -> None:
     client, session = make_client()
     try:
