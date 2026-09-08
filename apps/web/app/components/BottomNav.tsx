@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 const items = [
   ["/", "홈"],
   ["/calendar", "캘린더"],
-  ["/attendance", "출석"],
   ["/statistics", "통계"],
   ["/members", "회원"],
 ] as const;
