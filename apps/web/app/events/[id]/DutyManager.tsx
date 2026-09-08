@@ -13,6 +13,7 @@ export default function DutyManager({ eventId, members, canRecordFulfillment }: 
   const [defaultDutyMemberIds, setDefaultDutyMemberIds] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
   const [fulfillmentDraft, setFulfillmentDraft] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
   const [substitute, setSubstitute] = useState<Record<DutyType, string>>({ VEST: "", WATER: "" });
+  const [savingDuty, setSavingDuty] = useState<DutyType | null>(null);
   const [message, setMessage] = useState("");
 
   async function reload() {
@@ -40,10 +41,19 @@ export default function DutyManager({ eventId, members, canRecordFulfillment }: 
 
   async function confirmFulfillment(type: DutyType) {
     setMessage("");
+    setSavingDuty(type);
+    const confirmedMemberIds = [...fulfillmentDraft[type]];
     try {
-      await apiFetch(`/events/${eventId}/duties/${type}/fulfillments`, { method: "PUT", body: JSON.stringify({ member_ids: fulfillmentDraft[type] }) });
-      await reload();
+      await apiFetch(`/events/${eventId}/duties/${type}/fulfillments`, { method: "PUT", body: JSON.stringify({ member_ids: confirmedMemberIds }) });
+      setOverview(current => ({
+        ...current,
+        fulfillments: [
+          ...current.fulfillments.filter(item => item.duty_type !== type),
+          ...confirmedMemberIds.map(memberId => ({ id: "", duty_type: type, member_id: memberId })),
+        ],
+      }));
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : "수행자를 확정하지 못했습니다."); }
+    finally { setSavingDuty(null); }
   }
 
   return <section><h2>조끼·물 당번</h2><p className="muted">고정 당번을 선택하거나, 실제로 가져온 다른 회원을 대타로 선택할 수 있습니다.</p>
@@ -57,7 +67,8 @@ export default function DutyManager({ eventId, members, canRecordFulfillment }: 
       const others = members.filter(member => !assigned.includes(member.id) && !fulfilled.includes(member.id));
       const hasChanges = fulfilled.length !== confirmed.length || fulfilled.some(id => !confirmed.includes(id));
       const isConfirmed = fulfilled.length > 0 && !hasChanges;
-      return <div className="duty-card" key={type}><div className="duty-card-heading"><h3>{labels[type]} 당번</h3><button className={`duty-confirm${isConfirmed ? " confirmed" : ""}`} disabled={!canRecordFulfillment || fulfilled.length === 0 || isConfirmed} onClick={() => confirmFulfillment(type)}>{isConfirmed ? "확정완료" : "확정하기"}</button></div>
+      const isSaving = savingDuty === type;
+      return <div className="duty-card" key={type}><div className="duty-card-heading"><h3>{labels[type]} 당번</h3><button className={`duty-confirm${isConfirmed ? " confirmed" : ""}`} disabled={!canRecordFulfillment || fulfilled.length === 0 || isConfirmed || savingDuty !== null} onClick={() => confirmFulfillment(type)}>{isSaving ? "확정 중…" : isConfirmed ? "확정완료" : "확정하기"}</button></div>
         <p className="duty-label">실제 수행자</p><div className="chips">{assigned.length ? assigned.map(memberId => {
           const member = members.find(item => item.id === memberId); const done = fulfilled.includes(memberId);
           return <button disabled={!canRecordFulfillment} className={done ? "done" : ""} onClick={() => toggleFulfillment(type, memberId)} key={memberId}>{done ? "✓ " : ""}{member ? memberDisplayName(member) : "회원"}</button>;
