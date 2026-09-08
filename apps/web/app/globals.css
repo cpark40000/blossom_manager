@@ -13,6 +13,7 @@ nav{position:fixed;z-index:10;bottom:0;left:50%;transform:translateX(-50%);width
 nav a,nav span{font-size:12px;color:#94a3b8;text-decoration:none}
 nav .active{color:#e11d48;font-weight:700}
 .page-heading{display:flex;align-items:center;justify-content:space-between}
+.logout-button{border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#475569;padding:7px 10px;font-size:12px;font-weight:700;cursor:pointer}
 .compact{font-size:13px}
 .month-controls{display:flex;justify-content:space-between;margin-bottom:14px}
 .month-controls button{border:0;background:#e2e8f0;border-radius:8px;padding:7px 12px}
@@ -123,7 +124,8 @@ nav .active{color:#e11d48;font-weight:700}
 .account-management h3{margin:0;font-size:16px}
 .member-list{display:grid;gap:8px}
 .member-list>div{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:13px}
-.member-list>div>div{display:grid;gap:4px}
+.member-list>div>div{display:grid;gap:4px;min-width:0}
+.member-list b{overflow-wrap:anywhere}
 .member-list>div.resting{opacity:.65;background:#f1f5f9}
 .member-list .member-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
 .member-list .rest-toggle{display:flex;align-items:center;gap:4px;font-size:12px;color:#475569;white-space:nowrap}

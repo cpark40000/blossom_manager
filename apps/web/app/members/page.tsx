@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import BottomNav from "../components/BottomNav";
-import { ApiError, apiFetch, Member, memberDisplayName, MemberStatus, Role } from "../lib/api";
+import { ApiError, apiFetch, clearToken, Member, memberDisplayName, MemberStatus, Role } from "../lib/api";
 
 type Position = "PRESIDENT" | "DIRECTOR" | "COACH" | "CAPTAIN" | "VICE_CAPTAIN" | "TREASURER";
 type DutyType = "VEST" | "WATER";
@@ -181,7 +181,7 @@ export default function MembersPage() {
     finally { setSavingDuty(null); }
   }
 
-  return <main><header><p>계정·직책</p><h1>회원 관리</h1></header>
+  return <main><header className="page-heading"><div><p>계정·직책</p><h1>회원 관리</h1></div><button className="logout-button" type="button" onClick={() => { clearToken(); router.replace("/login"); }}>로그아웃</button></header>
     {message && <p className="notice">{message}</p>}
     <details className="management-panel" open={!me?.nickname}><summary>내 닉네임 설정</summary><form className="form" onSubmit={saveNickname}>
       <p className="muted">활동 내역에는 이름(닉네임)으로 표시됩니다. 닉네임은 다른 회원과 중복될 수 없습니다.</p>
@@ -227,7 +227,8 @@ export default function MembersPage() {
     <section><h2>회원 {currentMembers.length}명</h2><div className="member-list">{currentMembers.map(member => {
       const position = activePosition[member.id];
       const fixedRole = member.system_role === "ADMIN" ? "관리자" : position === "DIRECTOR" || position === "COACH" ? positionLabels[position] : null;
-      return <div className={member.status === "RESTING" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b><small>{member.status === "RESTING" ? "휴식 중 · " : ""}{member.nickname ? "" : "닉네임 미설정 · "}{fixedRole ?? (position ? positionLabels[position] : "일반 회원")}</small></div><div className="member-actions">{fixedRole ? <span className="fixed-role">{fixedRole}</span> : canManage ? <select disabled={updatingMemberId !== null || deletingMemberId !== null} value={position ?? "MEMBER"} onChange={event => changePosition(member.id, event.target.value === "MEMBER" ? null : event.target.value as Position)}><option value="MEMBER">회원</option><option value="PRESIDENT">회장</option><option value="CAPTAIN">주장</option><option value="VICE_CAPTAIN">부주장</option><option value="TREASURER">총무</option></select> : <span>{position ? positionLabels[position] : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={member.status === "RESTING"} disabled={updatingMemberId !== null || deletingMemberId !== null || (role !== "ADMIN" && member.system_role === "ADMIN")} onChange={event => changeStatus(member.id, event.target.checked ? "RESTING" : "ACTIVE")} />휴식</label>}</div></div>;
+      const memberStateLabel = [member.status === "RESTING" ? "휴식 중" : "", member.nickname ? "" : "닉네임 미설정"].filter(Boolean).join(" · ");
+      return <div className={member.status === "RESTING" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b>{memberStateLabel && <small>{memberStateLabel}</small>}</div><div className="member-actions">{fixedRole ? <span className="fixed-role">{fixedRole}</span> : canManage ? <select aria-label={`${member.name} 직책`} disabled={updatingMemberId !== null || deletingMemberId !== null} value={position ?? "MEMBER"} onChange={event => changePosition(member.id, event.target.value === "MEMBER" ? null : event.target.value as Position)}><option value="MEMBER">회원</option><option value="PRESIDENT">회장</option><option value="CAPTAIN">주장</option><option value="VICE_CAPTAIN">부주장</option><option value="TREASURER">총무</option></select> : <span>{position ? positionLabels[position] : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={member.status === "RESTING"} disabled={updatingMemberId !== null || deletingMemberId !== null || (role !== "ADMIN" && member.system_role === "ADMIN")} onChange={event => changeStatus(member.id, event.target.checked ? "RESTING" : "ACTIVE")} />휴식</label>}</div></div>;
     })}</div></section>
     <BottomNav />
   </main>;
