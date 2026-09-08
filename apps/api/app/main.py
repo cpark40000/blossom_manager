@@ -122,6 +122,10 @@ def dashboard(_: Member = Depends(current_member), session: Session = Depends(ge
     award_winner_count = session.query(AttendanceAward).filter_by(award_month=current_month).count()
     return {
         "attendance_unconfirmed": len(unconfirmed),
+        "unconfirmed_events": [
+            EventResponse.model_validate(event).model_dump(mode="json")
+            for event in reversed(unconfirmed)
+        ],
         "duty_unassigned": duty_unassigned,
         "photo_count": photo_count,
         "award_winner_count": award_winner_count,

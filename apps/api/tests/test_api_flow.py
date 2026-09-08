@@ -282,6 +282,7 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         assert dashboard.status_code == 200
         assert "attendance_unconfirmed" in dashboard.json()
         assert "upcoming_events" in dashboard.json()
+        assert event_id in {event["id"] for event in dashboard.json()["unconfirmed_events"]}
     finally:
         app.dependency_overrides.clear()
         session.close()
