@@ -82,6 +82,8 @@ nav .active{color:#e11d48;font-weight:700}
 .member-checks{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0}
 .member-checks label{font-size:13px}
 .small-button,.substitute-row button{border:0;border-radius:8px;background:#334155;color:#fff;padding:8px 12px}
+.small-button.saved{background:#94a3b8}
+.small-button:disabled{cursor:default}
 .duty-label{font-size:13px;font-weight:700}
 .chips{display:flex;flex-wrap:wrap;gap:7px}
 .chips button{border:1px solid #fda4af;background:#fff;color:#be123c;border-radius:999px;padding:7px 11px}

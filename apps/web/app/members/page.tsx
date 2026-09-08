@@ -12,6 +12,10 @@ type Assignment = { id: string; member_id: string; position: Position; started_a
 const positionLabels: Record<Position, string> = { PRESIDENT: "회장", DIRECTOR: "감독", COACH: "코치", CAPTAIN: "주장", VICE_CAPTAIN: "부주장", TREASURER: "총무" };
 const dutyLabels: Record<DutyType, string> = { VEST: "조끼", WATER: "물" };
 
+function hasSameMembers(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every(memberId => right.includes(memberId));
+}
+
 export default function MembersPage() {
   const router = useRouter();
   const today = new Date().toISOString().slice(0, 10);
@@ -24,6 +28,8 @@ export default function MembersPage() {
   const [nickname, setNickname] = useState("");
   const [nicknameAvailable, setNicknameAvailable] = useState<boolean | null>(null);
   const [defaultDuties, setDefaultDuties] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
+  const [savedDefaultDuties, setSavedDefaultDuties] = useState<Record<DutyType, string[]>>({ VEST: [], WATER: [] });
+  const [savingDuty, setSavingDuty] = useState<DutyType | null>(null);
   const [withdrawMemberId, setWithdrawMemberId] = useState("");
 
   async function load() {
@@ -36,7 +42,9 @@ export default function MembersPage() {
         apiFetch<{ member_ids: string[] }>("/duties/defaults/WATER"),
       ]);
       setMembers(loadedMembers); setPositions(loadedPositions); setRole(session.member.system_role); setMe(session.member);
-      setDefaultDuties({ VEST: vestDefaults.member_ids, WATER: waterDefaults.member_ids });
+      const loadedDefaults = { VEST: vestDefaults.member_ids, WATER: waterDefaults.member_ids };
+      setDefaultDuties(loadedDefaults);
+      setSavedDefaultDuties(loadedDefaults);
       setNickname(current => current || session.member.nickname || "");
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) router.replace("/login");
@@ -122,11 +130,15 @@ export default function MembersPage() {
   }
 
   async function saveDefaultDuty(dutyType: DutyType) {
+    setMessage("");
+    setSavingDuty(dutyType);
+    const selectedMemberIds = [...defaultDuties[dutyType]];
     try {
-      await apiFetch(`/duties/defaults/${dutyType}`, { method: "PUT", body: JSON.stringify({ member_ids: defaultDuties[dutyType] }) });
-      setMessage(`새 일정의 기본 ${dutyLabels[dutyType]} 당번을 저장했습니다.`);
-      await load();
+      const saved = await apiFetch<{ member_ids: string[] }>(`/duties/defaults/${dutyType}`, { method: "PUT", body: JSON.stringify({ member_ids: selectedMemberIds }) });
+      setDefaultDuties(current => ({ ...current, [dutyType]: saved.member_ids }));
+      setSavedDefaultDuties(current => ({ ...current, [dutyType]: saved.member_ids }));
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "기본 당번을 저장하지 못했습니다."); }
+    finally { setSavingDuty(null); }
   }
 
   return <main><header><p>계정·직책</p><h1>회원 관리</h1></header>
@@ -150,14 +162,18 @@ export default function MembersPage() {
     </div></details>}
     {canManage && <details className="management-panel"><summary>기본 당번 관리</summary>
       <p className="muted">새 일정을 만들 때 선택된 회원이 해당 당번으로 자동 배정됩니다.</p>
-      {(["VEST", "WATER"] as DutyType[]).map(dutyType => <div className="duty-card" key={dutyType}>
-        <h3>{dutyLabels[dutyType]} 당번</h3>
-        <div className="member-checks">{members.filter(member => member.status === "ACTIVE").map(member => <label key={member.id}>
-          <input type="checkbox" checked={defaultDuties[dutyType].includes(member.id)} onChange={event => setDefaultDuties(current => ({ ...current, [dutyType]: event.target.checked ? [...current[dutyType], member.id] : current[dutyType].filter(id => id !== member.id) }))} />
-          {memberDisplayName(member)}
-        </label>)}</div>
-        <button className="small-button" type="button" onClick={() => saveDefaultDuty(dutyType)}>기본 배정 저장</button>
-      </div>)}
+      {(["VEST", "WATER"] as DutyType[]).map(dutyType => {
+        const isSaved = hasSameMembers(defaultDuties[dutyType], savedDefaultDuties[dutyType]);
+        const isSaving = savingDuty === dutyType;
+        return <div className="duty-card" key={dutyType}>
+          <h3>{dutyLabels[dutyType]} 당번</h3>
+          <div className="member-checks">{members.filter(member => member.status === "ACTIVE").map(member => <label key={member.id}>
+            <input type="checkbox" disabled={savingDuty !== null} checked={defaultDuties[dutyType].includes(member.id)} onChange={event => setDefaultDuties(current => ({ ...current, [dutyType]: event.target.checked ? [...current[dutyType], member.id] : current[dutyType].filter(id => id !== member.id) }))} />
+            {memberDisplayName(member)}
+          </label>)}</div>
+          <button className={`small-button${isSaved ? " saved" : ""}`} disabled={isSaved || savingDuty !== null} type="button" onClick={() => saveDefaultDuty(dutyType)}>{isSaving ? "저장 중…" : isSaved ? "저장 완료" : "저장"}</button>
+        </div>;
+      })}
     </details>}
     <section><h2>회원 {currentMembers.length}명</h2><div className="member-list">{currentMembers.map(member => {
       const position = activePosition[member.id];
