@@ -4,18 +4,14 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import BottomNav from "../components/BottomNav";
-import { ApiError, apiFetch, Event } from "../lib/api";
+import { ApiError, apiFetch, clubDateKey, clubMonthUtcRange, Event } from "../lib/api";
 
 type SpecialDay = { date: string; label: string; kind: "HOLIDAY" | "FAMILY_DAY" };
 const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
 
-function localDateKey(value: Date): string {
-  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
-}
-
 export default function CalendarPage() {
   const router = useRouter();
-  const [cursor, setCursor] = useState(() => new Date());
+  const [cursor, setCursor] = useState(() => new Date(`${clubDateKey(new Date())}T12:00:00`));
   const [events, setEvents] = useState<Event[]>([]);
   const [specialDays, setSpecialDays] = useState<SpecialDay[]>([]);
   const [error, setError] = useState("");
@@ -27,8 +23,7 @@ export default function CalendarPage() {
   }
 
   useEffect(() => {
-    const from = new Date(year, month, 1).toISOString();
-    const to = new Date(year, month + 1, 1).toISOString();
+    const { from, to } = clubMonthUtcRange(year, month + 1);
     Promise.all([
       apiFetch<Event[]>(`/events?from_at=${encodeURIComponent(from)}&to_at=${encodeURIComponent(to)}`),
       apiFetch<SpecialDay[]>(`/calendar/special-days?year=${year}`),
@@ -55,7 +50,7 @@ export default function CalendarPage() {
       {cells.map((day, index) => {
         if (day === null) return <span key={`blank-${index}`} />;
         const dateKey = registrationDate(day);
-        const dayEvents = events.filter(item => localDateKey(new Date(item.start_at)) === dateKey);
+        const dayEvents = events.filter(item => clubDateKey(new Date(item.start_at)) === dateKey);
         const daySpecials = specialDays.filter(item => item.date === dateKey);
         const weekday = new Date(year, month, day).getDay();
         const classes = [dayEvents.length ? "scheduled" : "", weekday === 0 ? "sunday" : "", weekday === 6 ? "saturday" : "", daySpecials.some(item => item.kind === "HOLIDAY") ? "holiday" : ""].filter(Boolean).join(" ");

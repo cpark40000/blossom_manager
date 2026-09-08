@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import BottomNav from "../components/BottomNav";
-import { ApiError, apiFetch, Member, memberDisplayName } from "../lib/api";
+import { ApiError, apiFetch, clubMonthKey, clubMonthUtcRange, Member, memberDisplayName } from "../lib/api";
 
 type AttendanceStat = { member_id: string; eligible_events: number; attended_events: number; attendance_rate: number };
 type DutyStat = { member_id: string; nickname: string; assigned: Record<string, number>; fulfilled: Record<string, number>; substituted: Record<string, number> };
@@ -34,7 +34,7 @@ function buildDutyGroups(dutyType: "VEST" | "WATER", defaultMemberIds: string[],
 
 export default function StatisticsPage() {
   const router = useRouter();
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(() => clubMonthKey());
   const [members, setMembers] = useState<Member[]>([]);
   const [attendance, setAttendance] = useState<AttendanceStat[]>([]);
   const [duties, setDuties] = useState<DutyStat[]>([]);
@@ -51,8 +51,7 @@ export default function StatisticsPage() {
 
   async function load() {
     setLoading(true); setMessage("");
-    const from = new Date(year, monthNumber - 1, 1).toISOString();
-    const to = new Date(year, monthNumber, 1).toISOString();
+    const { from, to } = clubMonthUtcRange(year, monthNumber);
     try {
       const [loadedMembers, loadedAttendance, loadedDuties, loadedAward, vestDefaults, waterDefaults, session] = await Promise.all([
         apiFetch<Member[]>("/members"),

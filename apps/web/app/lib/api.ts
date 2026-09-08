@@ -80,6 +80,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
 
 export function formatEventDate(value: string): string {
   return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
     month: "numeric",
     day: "numeric",
     weekday: "short",
@@ -88,7 +89,7 @@ export function formatEventDate(value: string): string {
   }).format(new Date(value));
 }
 
-function clubDateKey(value: Date): string {
+export function clubDateKey(value: Date): string {
   const parts = new Intl.DateTimeFormat("en", {
     timeZone: "Asia/Seoul",
     year: "numeric",
@@ -97,6 +98,39 @@ function clubDateKey(value: Date): string {
   }).formatToParts(value);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(item => item.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function clubMonthKey(value: Date = new Date()): string {
+  return clubDateKey(value).slice(0, 7);
+}
+
+export function clubDateTimeLocalValue(value: string): string {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(item => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
+export function clubDateTimeToIso(value: string): string {
+  return new Date(`${value}:00+09:00`).toISOString();
+}
+
+export function clubMonthUtcRange(year: number, month: number): { from: string; to: string } {
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const monthText = String(month).padStart(2, "0");
+  const nextMonthText = String(nextMonth).padStart(2, "0");
+  return {
+    from: new Date(`${year}-${monthText}-01T00:00:00+09:00`).toISOString(),
+    to: new Date(`${nextYear}-${nextMonthText}-01T00:00:00+09:00`).toISOString(),
+  };
 }
 
 export function isFutureEventDate(value: string): boolean {

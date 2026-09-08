@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ApiError, apiFetch, AttendanceRecord, Event, formatEventDate, isFutureEventDate, Member } from "../../lib/api";
+import { ApiError, apiFetch, AttendanceRecord, clubDateTimeLocalValue, clubDateTimeToIso, Event, formatEventDate, isFutureEventDate, Member } from "../../lib/api";
 import DutyManager from "./DutyManager";
 
 type Photo = { id: string; storage_key: string; created_at: string };
@@ -19,12 +19,6 @@ type EditForm = {
   is_official_attendance: boolean;
   lesson_enabled: boolean;
 };
-
-function dateTimeLocalValue(value: string): string {
-  const date = new Date(value);
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
 
 export default function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -85,7 +79,7 @@ export default function EventDetailPage() {
     setEditForm({
       title: event.title,
       event_type: event.event_type,
-      start_at: dateTimeLocalValue(event.start_at),
+      start_at: clubDateTimeLocalValue(event.start_at),
       venue,
       custom_venue: venue === "기타" ? event.venue_text ?? "" : "",
       description: event.description ?? "",
@@ -101,7 +95,7 @@ export default function EventDetailPage() {
     if (!event || !editForm) return;
     setSavingEdit(true); setMessage("");
     try {
-      const startAt = new Date(editForm.start_at);
+      const startAt = new Date(clubDateTimeToIso(editForm.start_at));
       const duration = Math.max(new Date(event.end_at).getTime() - new Date(event.start_at).getTime(), 60 * 60 * 1000);
       const updated = await apiFetch<Event>(`/events/${id}`, {
         method: "PATCH",

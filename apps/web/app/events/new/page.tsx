@@ -3,24 +3,17 @@
 import { FormEvent, Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ApiError, apiFetch, Event } from "../../lib/api";
+import { ApiError, apiFetch, clubDateKey, clubDateTimeToIso, Event } from "../../lib/api";
 
 const venues = ["나노파크", "H1정문", "H1도로", "H3옥상", "중동", "기타"] as const;
-
-function localDateValue(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
 
 function NewEventForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
   const requestedDate = searchParams.get("date");
-  const eventDate = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : localDateValue(tomorrow);
+  const eventDate = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
+    ? requestedDate
+    : clubDateKey(new Date(Date.now() + 24 * 60 * 60 * 1000));
   const [title, setTitle] = useState("훈련");
   const [eventType, setEventType] = useState("TRAINING");
   const [startAt, setStartAt] = useState(`${eventDate}T19:00`);
@@ -36,7 +29,7 @@ function NewEventForm() {
     event.preventDefault(); setSaving(true); setError("");
     try {
       const venueText = venue === "기타" ? customVenue.trim() : venue;
-      const startDate = new Date(startAt);
+      const startDate = new Date(clubDateTimeToIso(startAt));
       const created = await apiFetch<Event>("/events", {
         method: "POST",
         body: JSON.stringify({
