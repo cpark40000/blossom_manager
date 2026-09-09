@@ -616,6 +616,39 @@ def test_existing_member_can_receive_phone_account_later() -> None:
         session.close()
 
 
+def test_only_admin_can_reset_an_active_member_password() -> None:
+    client, session = make_client()
+    try:
+        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        add_account(session, name="운영진", nickname="운영진", login_id="operator", role=SystemRole.OPERATOR)
+        member = add_account(session, name="회원", nickname="회원", login_id="member", role=SystemRole.MEMBER)
+        admin_headers = auth_headers(client, "admin")
+        operator_headers = auth_headers(client, "operator")
+
+        assert client.post(
+            f"/members/{member.id}/account/reset-password", headers=operator_headers
+        ).status_code == 403
+        reset = client.post(
+            f"/members/{member.id}/account/reset-password", headers=admin_headers
+        )
+        assert reset.status_code == 204
+        assert client.post(
+            "/auth/login", json={"login_id": "member", "password": "password123"}
+        ).status_code == 401
+        assert client.post(
+            "/auth/login", json={"login_id": "member", "password": "1234"}
+        ).status_code == 200
+
+        member.status = MemberStatus.LEFT
+        session.commit()
+        assert client.post(
+            f"/members/{member.id}/account/reset-password", headers=admin_headers
+        ).status_code == 409
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
 def test_attendance_statistics_only_lists_active_members() -> None:
     client, session = make_client()
     try:

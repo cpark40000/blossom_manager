@@ -272,6 +272,25 @@ def issue_member_account(
     )
 
 
+@app.post("/members/{member_id}/account/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+def reset_member_password(
+    member_id: str,
+    actor: Member = Depends(require_roles(SystemRole.ADMIN)),
+    session: Session = Depends(get_session),
+) -> None:
+    member = session.get(Member, member_id)
+    if member is None:
+        raise HTTPException(status_code=404, detail="member not found")
+    account = session.scalar(select(Account).where(Account.member_id == member_id))
+    if account is None:
+        raise HTTPException(status_code=404, detail="로그인 계정이 발급되지 않은 회원입니다.")
+    if account.status != AccountStatus.ACTIVE or member.status in (MemberStatus.INACTIVE, MemberStatus.LEFT):
+        raise HTTPException(status_code=409, detail="비활성 또는 탈퇴 회원의 비밀번호는 재설정할 수 없습니다.")
+    account.password_hash = hash_password(INITIAL_MEMBER_PASSWORD)
+    account.must_change_password = False
+    session.commit()
+
+
 @app.get("/positions", response_model=list[PositionResponse])
 def list_positions(_: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[MemberPosition]:
     return list(session.scalars(select(MemberPosition).order_by(MemberPosition.started_at.desc())))

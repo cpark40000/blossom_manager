@@ -34,6 +34,7 @@ export default function MembersPage() {
   const [withdrawMemberId, setWithdrawMemberId] = useState("");
   const [memberAccounts, setMemberAccounts] = useState<MemberAccount[]>([]);
   const [accountForm, setAccountForm] = useState({ member_id: "", login_id: "" });
+  const [resetMemberId, setResetMemberId] = useState("");
   const [creatingMember, setCreatingMember] = useState(false);
   const [issuingAccount, setIssuingAccount] = useState(false);
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
@@ -67,6 +68,10 @@ export default function MembersPage() {
   const membersWithoutAccount = useMemo(() => members.filter(member =>
     (member.status === "ACTIVE" || member.status === "RESTING")
     && !memberAccounts.some(account => account.member_id === member.id)
+  ), [memberAccounts, members]);
+  const membersWithAccount = useMemo(() => members.filter(member =>
+    (member.status === "ACTIVE" || member.status === "RESTING")
+    && memberAccounts.some(account => account.member_id === member.id && account.status === "ACTIVE")
   ), [memberAccounts, members]);
   const activePosition = useMemo(() => positions.reduce<Record<string, Position>>((result, item) => {
     if (item.started_at <= today && (!item.ended_at || item.ended_at >= today) && !result[item.member_id]) result[item.member_id] = item.position;
@@ -107,6 +112,19 @@ export default function MembersPage() {
       await load();
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "로그인 계정을 발급하지 못했습니다."); }
     finally { setIssuingAccount(false); }
+  }
+
+  async function resetPassword() {
+    if (!resetMemberId || updatingMemberId !== null) return;
+    const member = members.find(item => item.id === resetMemberId);
+    if (!member || !window.confirm(`${memberDisplayName(member)} 회원의 비밀번호를 1234로 재설정할까요?`)) return;
+    setMessage(""); setUpdatingMemberId(member.id);
+    try {
+      await apiFetch(`/members/${member.id}/account/reset-password`, { method: "POST" });
+      setResetMemberId("");
+      setMessage("비밀번호를 초기값 1234로 재설정했습니다.");
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "비밀번호를 재설정하지 못했습니다."); }
+    finally { setUpdatingMemberId(null); }
   }
 
   async function checkNickname() {
@@ -203,6 +221,12 @@ export default function MembersPage() {
         <p className="muted">전화번호를 나중에 받은 회원에게 로그인 아이디와 초기 비밀번호 1234를 발급합니다.</p>
         <button disabled={issuingAccount}>{issuingAccount ? "발급 중…" : "로그인 계정 발급"}</button>
       </form>}
+      {role === "ADMIN" && membersWithAccount.length > 0 && <div className="form account-reset-form">
+        <h3>회원 비밀번호 초기화</h3>
+        <label>회원<select value={resetMemberId} onChange={event => setResetMemberId(event.target.value)}><option value="">회원을 선택해주세요</option>{membersWithAccount.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}</option>)}</select></label>
+        <p className="muted">회원이 비밀번호를 잊은 경우에만 사용해주세요.</p>
+        <button type="button" disabled={!resetMemberId || updatingMemberId !== null} onClick={resetPassword}>{updatingMemberId === resetMemberId ? "재설정 중…" : "1234로 재설정"}</button>
+      </div>}
     </div></details>}
     {canManage && <details className="management-panel"><summary>회원 탈퇴 관리</summary><div className="form withdrawal-management">
       <label>탈퇴할 회원<select value={withdrawMemberId} onChange={event => setWithdrawMemberId(event.target.value)}><option value="">회원을 선택해주세요</option>{withdrawableMembers.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}{activePosition[member.id] ? ` · ${positionLabels[activePosition[member.id]]}` : ""}</option>)}</select></label>
