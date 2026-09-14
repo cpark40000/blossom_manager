@@ -788,6 +788,49 @@ def test_korean_month_boundary_is_used_for_statistics() -> None:
         session.close()
 
 
+def test_attendance_statistics_include_attended_dates_and_points() -> None:
+    client, session = make_client()
+    try:
+        add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
+        member = add_account(session, name="상세 회원", nickname="상세", login_id="detail", role=SystemRole.MEMBER)
+        headers = auth_headers(client, "admin")
+        events = []
+        for title, start_at, lesson_enabled in [
+            ("일반 훈련", "2026-09-01T19:00:00+09:00", False),
+            ("강습 훈련", "2026-09-07T19:00:00+09:00", True),
+        ]:
+            event = client.post(
+                "/events",
+                headers=headers,
+                json={
+                    "title": title,
+                    "event_type": "TRAINING",
+                    "start_at": start_at,
+                    "end_at": start_at.replace("19:00", "21:00"),
+                    "is_official_attendance": True,
+                    "lesson_enabled": lesson_enabled,
+                },
+            ).json()
+            events.append(event)
+            assert client.put(
+                f"/events/{event['id']}/attendance",
+                headers=headers,
+                json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
+            ).status_code == 200
+
+        stats = client.get("/statistics/attendance?year=2026&month=9", headers=headers).json()
+        member_stats = next(item for item in stats if item["member_id"] == member.id)
+        assert member_stats["eligible_events"] == 2
+        assert member_stats["attended_events"] == 2
+        assert member_stats["attendance_details"] == [
+            {"date": "2026-09-01", "points": 1.0},
+            {"date": "2026-09-07", "points": 1.5},
+        ]
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
 def test_resting_member_can_be_recorded_for_attendance_but_is_excluded_from_statistics_and_duties() -> None:
     client, session = make_client()
     try:

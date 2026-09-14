@@ -213,12 +213,30 @@ nav .active{color:#e11d48;font-weight:700}
 .statistics-page .stats-list{gap:7px}
 .statistics-page .attendance-stats>div{grid-template-columns:minmax(0,1fr) auto;gap:10px;border:1px solid #eef2f7;border-radius:11px;padding:10px 11px;box-shadow:0 2px 8px #0f172a08}
 .attendance-stat-name{display:grid;gap:3px;min-width:0}
+.attendance-stat-name>div{display:flex;align-items:center;gap:6px;min-width:0}
 .attendance-stat-name b{overflow-wrap:anywhere;font-size:13px}
 .attendance-stat-name span{color:#64748b;font-size:10px}
+.attendance-stat-name button{flex:none;border:1px solid #fecdd3;border-radius:999px;background:#fff7f8;color:#be123c;padding:3px 7px;font-size:9px;font-weight:800;cursor:pointer}
+.attendance-stat-name button:focus-visible{outline:2px solid #e11d48;outline-offset:2px}
 .attendance-stat-rate{display:grid;grid-template-columns:auto 62px;align-items:center;gap:7px}
 .statistics-page .attendance-stat-rate strong{min-width:36px;color:#be123c;font-size:15px;text-align:right}
 .attendance-rate-track{display:block;overflow:hidden;width:62px;height:6px;border-radius:999px;background:#e2e8f0}
 .attendance-rate-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#fb7185,#e11d48)}
+.attendance-detail-backdrop{position:fixed;z-index:30;inset:0;display:flex;align-items:flex-end;justify-content:center;background:#0f172a70;padding:20px 14px calc(20px + env(safe-area-inset-bottom));backdrop-filter:blur(2px)}
+.attendance-detail-modal{width:min(100%,380px);max-height:min(72dvh,560px);overflow:auto;border-radius:20px;background:#fff;padding:18px;box-shadow:0 22px 60px #0f172a40}
+.attendance-detail-modal>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.attendance-detail-modal>header>div{display:grid;gap:3px}
+.attendance-detail-modal>header span{color:#e11d48;font-size:10px;font-weight:800}
+.attendance-detail-modal h2{margin:0;font-size:21px;letter-spacing:-.035em}
+.attendance-detail-modal>header button{display:grid;width:32px;height:32px;place-items:center;border:0;border-radius:50%;background:#f1f5f9;color:#475569;padding:0;font-size:21px;line-height:1;cursor:pointer}
+.attendance-detail-modal>p{margin:12px 0 10px;border-radius:9px;background:#f8fafc;color:#64748b;padding:8px 10px;font-size:10px;font-weight:700}
+.attendance-detail-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.attendance-detail-list>div{display:flex;align-items:center;justify-content:space-between;gap:6px;border:1px solid #eef2f7;border-radius:10px;background:#fff;padding:10px;font-size:11px}
+.attendance-detail-list strong{flex:none;color:#be123c}
+.attendance-detail-list>p{grid-column:1/-1;margin:4px 0;border-radius:10px;background:#f8fafc;color:#64748b;padding:18px;text-align:center;font-size:11px}
+.attendance-detail-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;border-top:1px solid #e2e8f0;padding-top:13px}
+.attendance-detail-summary span{color:#334155;font-size:12px;font-weight:800}
+.attendance-detail-summary button{border:0;border-radius:9px;background:#334155;color:#fff;padding:9px 15px;font-size:11px;font-weight:800;cursor:pointer}
 .statistics-page .history-heading select{height:38px;border-color:#e2e8f0;border-radius:9px;padding:7px 9px;font-size:11px;font-weight:700}
 .statistics-page .award-history-list{position:relative;gap:7px;margin-top:0;padding-left:12px}
 .statistics-page .award-history-list::before{position:absolute;top:9px;bottom:9px;left:3px;width:2px;border-radius:2px;background:#fecdd3;content:""}

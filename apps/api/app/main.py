@@ -2091,7 +2091,27 @@ def attendance_statistics(year: int, month: int, _: Member = Depends(current_mem
     for member in session.scalars(select(Member).where(Member.status == MemberStatus.ACTIVE)):
         member_records = {record.event_id: record.status for record in records if record.member_id == member.id}
         rate = calculate_attendance_rate(member.exclude_from_attendance_rate, [(event.id, event_local_date(event.start_at), event.is_official_attendance, event.status) for event in events], member_records)
-        result.append({"member_id": member.id, "eligible_events": rate.eligible_events, "attended_events": rate.attended_events, "attendance_rate": rate.rate})
+        attended_by_date: dict[date, float] = {}
+        if not member.exclude_from_attendance_rate:
+            for event in events:
+                if (
+                    event.is_official_attendance
+                    and event.status != EventStatus.CANCELLED
+                    and member_records.get(event.id) == AttendanceStatus.PRESENT
+                ):
+                    attended_date = event_local_date(event.start_at)
+                    points = 1.5 if event.lesson_enabled else 1.0
+                    attended_by_date[attended_date] = max(attended_by_date.get(attended_date, 0.0), points)
+        result.append({
+            "member_id": member.id,
+            "eligible_events": rate.eligible_events,
+            "attended_events": rate.attended_events,
+            "attendance_rate": rate.rate,
+            "attendance_details": [
+                {"date": attended_date.isoformat(), "points": points}
+                for attended_date, points in sorted(attended_by_date.items())
+            ],
+        })
     return result
 
 
