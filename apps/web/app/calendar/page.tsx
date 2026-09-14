@@ -17,6 +17,7 @@ export default function CalendarPage() {
   const [error, setError] = useState("");
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
+  const todayKey = clubDateKey(new Date());
 
   function registrationDate(day: number): string {
     return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -42,8 +43,8 @@ export default function CalendarPage() {
   }, [month, year]);
 
   return <main className="calendar-page">
-    <header className="page-heading calendar-heading"><div><p>{year}년 {month + 1}월</p><h1>블라썸 캘린더</h1></div><img className="calendar-logo" src="/blossom-logo.png" alt="블라썸 풋살 로고" /></header>
-    <div className="month-controls"><button onClick={() => setCursor(new Date(year, month - 1, 1))}>이전</button><input
+    <header className="page-heading calendar-heading"><div><p>{year}년 {month + 1}월</p><h1>블라썸 캘린더</h1><span>날짜를 눌러 일정을 등록하거나 확인하세요</span></div><img className="calendar-logo" src="/blossom-logo.png" alt="블라썸 풋살 로고" /></header>
+    <div className="month-controls"><button type="button" aria-label={`${month === 0 ? year - 1 : year}년 ${month === 0 ? 12 : month}월로 이동`} onClick={() => setCursor(new Date(year, month - 1, 1))}><span aria-hidden="true">‹</span>이전</button><input
       className="month-input"
       type="month"
       aria-label="이동할 연도와 월 선택"
@@ -52,7 +53,8 @@ export default function CalendarPage() {
         const [selectedYear, selectedMonth] = event.target.value.split("-").map(Number);
         if (selectedYear && selectedMonth) setCursor(new Date(selectedYear, selectedMonth - 1, 1));
       }}
-    /><button onClick={() => setCursor(new Date(year, month + 1, 1))}>다음</button></div>
+    /><button type="button" aria-label={`${month === 11 ? year + 1 : year}년 ${month === 11 ? 1 : month + 2}월로 이동`} onClick={() => setCursor(new Date(year, month + 1, 1))}>다음<span aria-hidden="true">›</span></button></div>
+    <div className="calendar-legend" aria-label="일정 색상 안내"><span className="official">공식 일정</span><span className="unofficial">기타 일정</span><span className="family">패밀리 데이</span></div>
     {error && <p className="error">{error}</p>}
     <div className="calendar-weekdays">{weekdays.map(day => <span key={day}>{day}</span>)}</div>
     <div className="calendar">
@@ -68,11 +70,11 @@ export default function CalendarPage() {
           : dayEvents.length
             ? "unofficial-scheduled"
             : "";
-        const classes = [scheduleClass, weekday === 0 ? "sunday" : "", weekday === 6 ? "saturday" : "", daySpecials.some(item => item.kind === "HOLIDAY") ? "holiday" : ""].filter(Boolean).join(" ");
+        const classes = [scheduleClass, dateKey === todayKey ? "today" : "", weekday === 0 ? "sunday" : "", weekday === 6 ? "saturday" : "", daySpecials.some(item => item.kind === "HOLIDAY") ? "holiday" : ""].filter(Boolean).join(" ");
         const dateDestination = dayEvents.length ? `/events/${dayEvents[0].id}` : `/events/new?date=${registrationDate(day)}`;
         const dateActionLabel = dayEvents.length ? "일정 상세" : "일정 등록";
         return <div className={classes} key={day}>
-          <button className="calendar-day-button" aria-label={`${registrationDate(day)} ${dateActionLabel}`} onClick={() => router.push(dateDestination)} />
+          <button className="calendar-day-button" aria-label={`${registrationDate(day)} ${dateActionLabel}`} aria-current={dateKey === todayKey ? "date" : undefined} onClick={() => router.push(dateDestination)} />
           <b>{day}</b>
           {daySpecials.map(item => <span className={item.kind === "HOLIDAY" ? "holiday-label" : "family-label"} key={item.kind}>{item.label}</span>)}
           {dayEvents.map(item => <Link className="calendar-event" href={`/events/${item.id}`} key={item.id}>{item.title}</Link>)}

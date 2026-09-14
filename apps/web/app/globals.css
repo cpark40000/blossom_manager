@@ -13,11 +13,41 @@ nav{position:fixed;z-index:10;bottom:0;left:50%;transform:translateX(-50%);width
 nav a,nav span{font-size:12px;color:#94a3b8;text-decoration:none}
 nav .active{color:#e11d48;font-weight:700}
 .page-heading{display:flex;align-items:center;justify-content:space-between}
-.calendar-heading{align-items:flex-start}
-.calendar-logo{display:block;width:78px;height:78px;object-fit:contain}
-.calendar-page{height:100dvh;min-height:0;overflow:hidden;overscroll-behavior:none;display:flex;flex-direction:column}
-.calendar-page .calendar{flex:1;min-height:0;grid-auto-rows:minmax(0,1fr)}
+.calendar-page{height:100dvh;min-height:0;overflow:hidden;overscroll-behavior:none;display:flex;flex-direction:column;padding:16px 14px calc(70px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#fff 0,#f8fafc 32%)}
+.calendar-heading{align-items:center;min-height:64px;margin-bottom:10px}
+.calendar-heading>div{min-width:0}
+.calendar-heading p{font-size:12px;letter-spacing:.02em}
+.calendar-heading h1{margin:3px 0 3px;font-size:25px;line-height:1.15;letter-spacing:-.04em}
+.calendar-heading span{display:block;color:#64748b;font-size:10px;line-height:1.3}
+.calendar-logo{display:block;width:60px;height:60px;object-fit:contain;filter:drop-shadow(0 3px 6px #0f172a14)}
+.calendar-page .month-controls{grid-template-columns:64px minmax(0,1fr) 64px;gap:8px;margin-bottom:8px}
+.calendar-page .month-controls button{display:flex;align-items:center;justify-content:center;gap:3px;height:38px;border:1px solid #e2e8f0;background:#fff;color:#334155;padding:0 8px;font-size:11px;font-weight:700;box-shadow:0 2px 8px #0f172a0a;cursor:pointer}
+.calendar-page .month-controls button span{font-size:20px;font-weight:400;line-height:1}
+.calendar-page .month-controls button:active{background:#f1f5f9;transform:translateY(1px)}
+.calendar-page .month-controls button:focus-visible,.calendar-page .month-input:focus-visible{outline:2px solid #e11d48;outline-offset:2px}
+.calendar-page .month-input{justify-self:stretch;width:100%;max-width:none;height:38px;border-color:#fecdd3;background:#fff7f8;color:#881337;padding:7px 10px;text-align:center;font-size:13px;font-weight:700;box-shadow:inset 0 0 0 1px #fff}
+.calendar-legend{display:flex;align-items:center;justify-content:center;gap:11px;min-height:20px;margin-bottom:5px;color:#64748b;font-size:9px;font-weight:700;white-space:nowrap}
+.calendar-legend span{display:inline-flex;align-items:center;gap:4px}
+.calendar-legend span::before{width:7px;height:7px;border-radius:2px;content:""}
+.calendar-legend .official::before{background:#fb7185}
+.calendar-legend .unofficial::before{border:1px solid #94a3b8;background:#e2e8f0}
+.calendar-legend .family::before{border-radius:50%;background:#8b5cf6}
+.calendar-page>.error{margin:0 0 5px;padding:7px 9px;border-radius:8px;background:#fff1f2;font-size:10px}
+.calendar-page .calendar-weekdays{gap:4px;margin-bottom:5px;padding:0 2px;font-size:11px}
+.calendar-page .calendar-weekdays span{padding:2px 0}
+.calendar-page .calendar{flex:1;min-height:0;grid-auto-rows:minmax(0,1fr);gap:4px}
 .calendar-page .calendar>div,.calendar-page .calendar>span{height:auto;min-height:0}
+.calendar-page .calendar>div{border:1px solid #eef2f7;border-radius:10px;background:#fff;padding:5px 4px;box-shadow:0 2px 8px #0f172a08}
+.calendar-page .calendar>span{border-radius:10px;background:transparent}
+.calendar-page .calendar>div>b{display:grid;width:20px;height:20px;place-items:center;border-radius:50%;font-size:11px;line-height:1}
+.calendar-page .calendar .today{border-color:#fda4af;box-shadow:inset 0 0 0 1px #fecdd3,0 3px 10px #e11d4814}
+.calendar-page .calendar .today>b{background:#e11d48;color:#fff}
+.calendar-page .calendar .scheduled{border-color:#fecdd3;background:linear-gradient(180deg,#fff1f3 0,#fff 100%);box-shadow:inset 0 3px 0 #fb7185,0 2px 8px #e11d4810}
+.calendar-page .calendar .unofficial-scheduled{border-color:#cbd5e1;border-style:dashed;background:linear-gradient(180deg,#f1f5f9 0,#fff 100%)}
+.calendar-page .calendar div .calendar-event{margin-top:3px;color:#be123c;font-size:9px;line-height:1.25;font-weight:700;letter-spacing:-.03em}
+.calendar-page .calendar .unofficial-scheduled .calendar-event{color:#475569}
+.calendar-page .holiday-label,.calendar-page .family-label{margin-top:2px;font-size:8px;line-height:1.2;font-weight:700}
+.calendar-page>.empty{margin:5px 0 0;text-align:center;font-size:10px}
 .logout-button{border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#475569;padding:7px 10px;font-size:12px;font-weight:700;cursor:pointer}
 .compact{font-size:13px}
 .month-controls{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-bottom:14px}
