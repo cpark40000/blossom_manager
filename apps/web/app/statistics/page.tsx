@@ -117,7 +117,7 @@ export default function StatisticsPage() {
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "출석왕 확정을 취소하지 못했습니다."); }
   }
 
-  return <main><header className="page-heading"><div><p>운영 통계</p><h1>통계·출석왕</h1></div><input className="month-input" type="month" value={month} onChange={event => setMonth(event.target.value)} /></header>
+  return <main><header className="page-heading"><div><h1>통계·출석왕</h1></div><input className="month-input" type="month" value={month} onChange={event => setMonth(event.target.value)} /></header>
     {loading && <p className="muted">집계 중…</p>}{message && <p className="notice">{message}</p>}
     <div className="statistics-categories">{categoryLabels.map(item => <button aria-pressed={category === item.value} className={category === item.value ? "active" : ""} onClick={() => setCategory(item.value)} key={item.value}>{item.label}</button>)}</div>
     {category === "ATTENDANCE" && <section><h2>출석률 확인</h2>{award.period_start && award.period_end && <p className="muted">집계 기간: {formatAwardDate(award.period_start)}~{formatAwardDate(award.period_end)} · 공식 출석 일정 기준</p>}<div className="stats-list">{sortedAttendance.map(item => <div key={item.member_id}><b>{displayName[item.member_id] ?? "회원"}</b><span>{item.attended_events}/{item.eligible_events}일</span><strong>{Math.round(item.attendance_rate * 100)}%</strong></div>)}</div></section>}
