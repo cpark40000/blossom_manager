@@ -348,3 +348,22 @@ class FaceRecognitionCandidate(Timestamped, Base):
     __table_args__ = (
         UniqueConstraint("recognition_id", "face_index", name="uq_recognition_candidate_index"),
     )
+
+
+class FaceLearningFeedback(Timestamped, Base):
+    __tablename__ = "face_learning_feedback"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"), nullable=False)
+    source_candidate_id: Mapped[str | None] = mapped_column(
+        ForeignKey("face_recognition_candidates.id", ondelete="SET NULL"), unique=True
+    )
+    source_event_photo_id: Mapped[str | None] = mapped_column(
+        ForeignKey("event_photos.id", ondelete="SET NULL")
+    )
+    source_photo_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    embedding_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("source_photo_key", "member_id", name="uq_face_learning_feedback_photo_member"),
+    )

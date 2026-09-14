@@ -5,12 +5,14 @@ import json
 import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import cv2
 import jwt
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
+import numpy as np
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -23,7 +25,7 @@ from app.config import club_timezone, cors_origin_regex, cors_origins, face_data
 from app.face_labeling import DetectedFace, FaceEmbeddingExample, create_sface_recognizer, decode_image, detect_faces, detect_faces_in_image, image_dimensions, list_source_photos, match_detected_face, predict_lbph_faces, predict_sface_faces, resolve_source_photo, sface_embedding, train_sface_model
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
-from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AttendanceSource, AttendanceStatus, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventPhotoRecognition, EventStatus, FaceAnnotation, FaceDatasetPhoto, FaceLabelStatus, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
+from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AttendanceSource, AttendanceStatus, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventPhotoRecognition, EventStatus, FaceAnnotation, FaceDatasetPhoto, FaceLabelStatus, FaceLearningFeedback, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
 from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationCreate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceCandidateResponse, FaceCandidateReview, FaceCandidateSelection, FaceDatasetPhotoResponse, FaceLabelSuggestionBatchResponse, FaceLabelSuggestionResponse, FaceModelResponse, LoginRequest, ManualFaceCandidateCreate, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PhotoRecognitionResponse, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
@@ -33,6 +35,7 @@ app = FastAPI(title="Blossom Manager API", version="0.1.0")
 logger = logging.getLogger(__name__)
 CLUB_TIMEZONE = ZoneInfo(club_timezone())
 INITIAL_MEMBER_PASSWORD = "1234"
+face_model_training_lock = Lock()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
@@ -690,6 +693,7 @@ def permanently_delete_member(
         {FaceAnnotation.member_id: None, FaceAnnotation.label_status: FaceLabelStatus.UNKNOWN},
         synchronize_session=False,
     )
+    session.query(FaceLearningFeedback).filter_by(member_id=member.id).delete(synchronize_session=False)
     session.query(FaceRecognitionCandidate).filter_by(predicted_member_id=member.id).update(
         {FaceRecognitionCandidate.predicted_member_id: None}, synchronize_session=False
     )
@@ -1344,6 +1348,86 @@ def export_face_labels(
     )
 
 
+def capture_reviewed_face_feedback(
+    session: Session, recognition: EventPhotoRecognition
+) -> int:
+    photo = session.get(EventPhoto, recognition.event_photo_id)
+    if photo is None:
+        return 0
+    candidates = list(session.scalars(select(FaceRecognitionCandidate).where(
+        FaceRecognitionCandidate.recognition_id == recognition.id,
+        FaceRecognitionCandidate.review_status == FaceReviewStatus.CONFIRMED,
+        FaceRecognitionCandidate.reviewed_member_id.is_not(None),
+        FaceRecognitionCandidate.width > 0,
+        FaceRecognitionCandidate.height > 0,
+    )))
+    feedback_candidates = [
+        candidate for candidate in candidates
+        if candidate.is_manual
+        or candidate.predicted_member_id is None
+        or candidate.reviewed_member_id != candidate.predicted_member_id
+    ]
+    if not feedback_candidates:
+        return 0
+
+    image = decode_image(photo_storage().read(photo.storage_key))
+    detected_faces = detect_faces_in_image(image, face_detector_model_path())
+    recognizer = create_sface_recognizer(face_recognizer_model_path())
+    saved = 0
+    for candidate in feedback_candidates:
+        try:
+            annotation_face = DetectedFace(
+                candidate.x,
+                candidate.y,
+                candidate.width,
+                candidate.height,
+                candidate.detection_confidence,
+            )
+            face = match_detected_face(annotation_face, detected_faces)
+            embedding = sface_embedding(
+                image, face, face_recognizer_model_path(), recognizer
+            )
+        except (ValueError, cv2.error):
+            logger.exception(
+                "failed to create face learning feedback",
+                extra={"candidate_id": candidate.id},
+            )
+            continue
+        existing = session.scalar(select(FaceLearningFeedback).where(
+            FaceLearningFeedback.source_candidate_id == candidate.id
+        ))
+        same_photo_member = session.scalar(select(FaceLearningFeedback).where(
+            FaceLearningFeedback.source_photo_key == photo.id,
+            FaceLearningFeedback.member_id == candidate.reviewed_member_id,
+        ))
+        if existing is not None and same_photo_member is not None and existing.id != same_photo_member.id:
+            session.delete(existing)
+            existing = same_photo_member
+        elif existing is None:
+            existing = same_photo_member
+        if existing is None:
+            existing = FaceLearningFeedback(
+                member_id=candidate.reviewed_member_id,
+                source_candidate_id=candidate.id,
+                source_event_photo_id=photo.id,
+                source_photo_key=photo.id,
+                embedding_json="[]",
+            )
+            session.add(existing)
+            changed = True
+        else:
+            changed = (
+                existing.member_id != candidate.reviewed_member_id
+                or existing.embedding_json != json.dumps(embedding.tolist())
+            )
+        existing.member_id = candidate.reviewed_member_id
+        existing.source_candidate_id = candidate.id
+        existing.source_event_photo_id = photo.id
+        existing.embedding_json = json.dumps(embedding.tolist())
+        saved += int(changed)
+    return saved
+
+
 def collect_face_training_examples(session: Session) -> list[FaceEmbeddingExample]:
     rows = session.execute(
         select(FaceAnnotation, FaceDatasetPhoto)
@@ -1376,6 +1460,29 @@ def collect_face_training_examples(session: Session) -> list[FaceEmbeddingExampl
             member_id=annotation.member_id,
             photo_id=photo.id,
             embedding=sface_embedding(image, face, face_recognizer_model_path(), recognizer),
+        ))
+    feedback_rows = session.execute(
+        select(FaceLearningFeedback)
+        .join(Member, Member.id == FaceLearningFeedback.member_id)
+        .where(Member.status.in_((MemberStatus.ACTIVE, MemberStatus.RESTING)))
+    ).scalars()
+    for feedback in feedback_rows:
+        try:
+            embedding = np.asarray(json.loads(feedback.embedding_json), dtype=np.float32).reshape(-1)
+            norm = float(np.linalg.norm(embedding))
+            if norm == 0:
+                raise ValueError("face learning feedback has zero length")
+            embedding = embedding / norm
+        except (TypeError, ValueError, json.JSONDecodeError, cv2.error):
+            logger.exception(
+                "invalid stored face learning feedback",
+                extra={"feedback_id": feedback.id},
+            )
+            continue
+        examples.append(FaceEmbeddingExample(
+            member_id=feedback.member_id,
+            photo_id=f"event:{feedback.source_photo_key}",
+            embedding=embedding,
         ))
     return examples
 
@@ -1449,11 +1556,7 @@ def suggest_face_labels(
     )
 
 
-@app.post("/face-models/train", response_model=FaceModelResponse)
-def train_face_model(
-    actor: Member = Depends(require_roles(SystemRole.ADMIN)), session: Session = Depends(get_session)
-) -> FaceModelVersion:
-    ensure_face_labeling_enabled()
+def create_face_model_version(session: Session, actor: Member) -> FaceModelVersion:
     examples = collect_face_training_examples(session)
     model = FaceModelVersion(
         algorithm="SFACE_CENTROID",
@@ -1486,6 +1589,27 @@ def train_face_model(
     session.commit()
     session.refresh(model)
     return model
+
+
+def retrain_face_model_from_feedback(actor_id: str) -> None:
+    with face_model_training_lock:
+        with SessionLocal() as session:
+            actor = session.get(Member, actor_id)
+            if actor is None:
+                return
+            try:
+                create_face_model_version(session, actor)
+            except Exception:
+                session.rollback()
+                logger.exception("automatic face feedback training failed")
+
+
+@app.post("/face-models/train", response_model=FaceModelResponse)
+def train_face_model(
+    actor: Member = Depends(require_roles(SystemRole.ADMIN)), session: Session = Depends(get_session)
+) -> FaceModelVersion:
+    ensure_face_labeling_enabled()
+    return create_face_model_version(session, actor)
 
 
 @app.get("/face-models/active", response_model=FaceModelResponse)
@@ -1797,9 +1921,10 @@ def stage_recognized_attendance(
 @app.post("/recognitions/{recognition_id}/confirm-attendance")
 def confirm_recognized_attendance(
     recognition_id: str,
+    background_tasks: BackgroundTasks,
     actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
     session: Session = Depends(get_session),
-) -> dict[str, int | str]:
+) -> dict[str, int | str | bool]:
     recognition = session.get(EventPhotoRecognition, recognition_id)
     if recognition is None:
         raise HTTPException(status_code=404, detail="recognition not found")
@@ -1861,7 +1986,25 @@ def confirm_recognized_attendance(
         record.confirmed_at = confirmed_at
         present_count += int(is_present)
     session.commit()
-    return {"event_id": event.id, "confirmed": len(eligible_members), "present": present_count}
+    feedback_saved = 0
+    try:
+        feedback_saved = capture_reviewed_face_feedback(session, recognition)
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.exception(
+            "automatic face feedback capture failed",
+            extra={"recognition_id": recognition.id},
+        )
+    if feedback_saved:
+        background_tasks.add_task(retrain_face_model_from_feedback, actor.id)
+    return {
+        "event_id": event.id,
+        "confirmed": len(eligible_members),
+        "present": present_count,
+        "learning_feedback_saved": feedback_saved,
+        "model_retraining_queued": bool(feedback_saved),
+    }
 
 
 @app.get("/statistics/attendance")

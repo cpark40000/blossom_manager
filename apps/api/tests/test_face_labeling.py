@@ -4,6 +4,7 @@ import stat
 
 import cv2
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -13,7 +14,7 @@ from app import face_labeling, main
 from app.database import Base
 from app.face_labeling import DetectedFace, FaceEmbeddingExample, TrainingFaceExample, predict_lbph_faces, predict_sface_faces, resolve_source_photo, train_lbph_model, train_sface_model
 from app.main import app, get_session
-from app.models import Account, AttendanceRecord, AttendanceSource, Event, EventPhoto, EventPhotoRecognition, EventType, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, SystemRole
+from app.models import Account, AttendanceRecord, AttendanceSource, Event, EventPhoto, EventPhotoRecognition, EventType, FaceLearningFeedback, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, SystemRole
 from app.security import hash_password
 
 
@@ -503,7 +504,7 @@ def test_admin_can_add_a_missed_face_to_recognition() -> None:
         session.close()
 
 
-def test_photo_review_can_directly_confirm_official_attendance() -> None:
+def test_photo_review_can_directly_confirm_official_attendance(monkeypatch) -> None:
     client, session = make_client()
     try:
         admin = add_account(session, "관리자", "admin", SystemRole.ADMIN)
@@ -553,6 +554,17 @@ def test_photo_review_can_directly_confirm_official_attendance() -> None:
             reviewed_at=datetime.now(timezone.utc),
         )
         session.add(candidate); session.commit()
+        pipeline_calls = []
+        monkeypatch.setattr(
+            main,
+            "capture_reviewed_face_feedback",
+            lambda _session, reviewed: pipeline_calls.append(("feedback", reviewed.id)) or 1,
+        )
+        monkeypatch.setattr(
+            main,
+            "retrain_face_model_from_feedback",
+            lambda actor_id: pipeline_calls.append(("train", actor_id)),
+        )
 
         assert client.post(
             f"/recognitions/{recognition.id}/confirm-attendance",
@@ -564,6 +576,9 @@ def test_photo_review_can_directly_confirm_official_attendance() -> None:
         )
         assert confirmed.status_code == 200
         assert confirmed.json()["present"] == 1
+        assert confirmed.json()["learning_feedback_saved"] == 1
+        assert confirmed.json()["model_retraining_queued"] is True
+        assert pipeline_calls == [("feedback", recognition.id), ("train", admin.id)]
         records = {
             record.member_id: record
             for record in session.scalars(select(AttendanceRecord).where(AttendanceRecord.event_id == event.id))
@@ -572,6 +587,86 @@ def test_photo_review_can_directly_confirm_official_attendance() -> None:
         assert records[absent_member.id].status.value == "ABSENT"
         assert all(record.confirmed_by == admin.id and record.confirmed_at is not None for record in records.values())
         assert records[present_member.id].source == AttendanceSource.FACE_REVIEW
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
+def test_corrected_and_manually_selected_faces_become_training_feedback(monkeypatch) -> None:
+    client, session = make_client()
+    try:
+        admin = add_account(session, "관리자", "admin", SystemRole.ADMIN)
+        member = add_account(session, "직접 지정 회원", "member", SystemRole.MEMBER)
+        event = Event(
+            title="지난 훈련",
+            event_type=EventType.TRAINING,
+            start_at=datetime.now(timezone.utc) - timedelta(days=2),
+            end_at=datetime.now(timezone.utc) - timedelta(days=2) + timedelta(hours=2),
+            is_official_attendance=True,
+            created_by=admin.id,
+        )
+        session.add(event); session.flush()
+        photo = EventPhoto(event_id=event.id, storage_key="event/feedback.jpg", uploaded_by=admin.id)
+        model = FaceModelVersion(
+            algorithm="SFACE_CENTROID",
+            status=FaceModelStatus.READY,
+            artifact_filename="model.sface.json",
+            member_count=1,
+            training_face_count=3,
+            distance_threshold=0.3,
+            metrics_json="{}",
+            is_active=True,
+            created_by=admin.id,
+        )
+        session.add_all([photo, model]); session.flush()
+        recognition = EventPhotoRecognition(
+            event_photo_id=photo.id,
+            model_version_id=model.id,
+            status=FaceRecognitionStatus.READY,
+            image_width=120,
+            image_height=80,
+            created_by=admin.id,
+        )
+        session.add(recognition); session.flush()
+        candidate = FaceRecognitionCandidate(
+            recognition_id=recognition.id,
+            face_index=0,
+            x=10, y=10, width=30, height=30,
+            detection_confidence=0.99,
+            predicted_member_id=None,
+            review_status=FaceReviewStatus.CONFIRMED,
+            reviewed_member_id=member.id,
+            reviewed_by=admin.id,
+            reviewed_at=datetime.now(timezone.utc),
+        )
+        session.add(candidate); session.commit()
+        encoded = cv2.imencode(".jpg", np.zeros((80, 120, 3), dtype=np.uint8))[1].tobytes()
+
+        class MemoryStorage:
+            def read(self, _key):
+                return encoded
+
+        monkeypatch.setattr(main, "photo_storage", lambda: MemoryStorage())
+        monkeypatch.setattr(main, "detect_faces_in_image", lambda *_: [DetectedFace(10, 10, 30, 30, 0.99)])
+        monkeypatch.setattr(main, "create_sface_recognizer", lambda *_: object())
+        monkeypatch.setattr(
+            main,
+            "sface_embedding",
+            lambda *_: np.asarray([0.6, 0.8], dtype=np.float32),
+        )
+
+        assert main.capture_reviewed_face_feedback(session, recognition) == 1
+        session.commit()
+        feedback = session.query(FaceLearningFeedback).one()
+        assert feedback.member_id == member.id
+        assert feedback.source_candidate_id == candidate.id
+        assert json.loads(feedback.embedding_json) == pytest.approx([0.6, 0.8])
+        assert main.capture_reviewed_face_feedback(session, recognition) == 0
+        examples = main.collect_face_training_examples(session)
+        assert [(item.member_id, item.photo_id) for item in examples] == [
+            (member.id, f"event:{photo.id}")
+        ]
+        assert examples[0].embedding.tolist() == pytest.approx([0.6, 0.8])
     finally:
         app.dependency_overrides.clear()
         session.close()

@@ -221,13 +221,20 @@ export default function RecognitionReviewPage() {
   const detectedCandidates = recognition.candidates.filter(candidate => !candidate.is_manual);
   const manualFaceCandidates = recognition.candidates.filter(candidate => candidate.is_manual && candidate.width > 0 && candidate.height > 0);
   const boxedCandidates = recognition.candidates.filter(candidate => !candidate.is_manual || (candidate.width > 0 && candidate.height > 0));
+  const detectedMemberNames = new Set(detectedCandidates.flatMap(candidate => {
+    const member = memberById[candidateMemberId(candidate) ?? ""];
+    return member ? [member.name] : [];
+  }));
+  const twinsBothRecognized = ["김나연", "김나정"].every(name => detectedMemberNames.has(name));
+  const requiresIdentityReview = (member: Member | undefined) =>
+    !member || (AMBIGUOUS_MEMBER_NAMES.has(member.name) && !twinsBothRecognized);
   const recognizedCandidates = detectedCandidates.filter(candidate => {
     const member = memberById[candidateMemberId(candidate) ?? ""];
-    return member && !AMBIGUOUS_MEMBER_NAMES.has(member.name);
+    return member && !requiresIdentityReview(member);
   });
   const needsReviewCandidates = detectedCandidates.filter(candidate => {
     const member = memberById[candidateMemberId(candidate) ?? ""];
-    return !member || AMBIGUOUS_MEMBER_NAMES.has(member.name);
+    return requiresIdentityReview(member);
   });
   const manualCandidates = recognition.candidates.filter(candidate => candidate.is_manual && candidateMemberId(candidate));
   const automaticallyRecognizedCount = detectedCandidates.filter(candidate => candidate.predicted_member_id).length;
@@ -240,7 +247,7 @@ export default function RecognitionReviewPage() {
       {imageUrl && <img src={imageUrl} alt="출석 후보 검토 사진" />}
       {boxedCandidates.map(candidate => {
         const member = memberById[candidateMemberId(candidate) ?? ""];
-        const needsReview = !candidate.is_manual && (!member || AMBIGUOUS_MEMBER_NAMES.has(member.name));
+        const needsReview = !candidate.is_manual && requiresIdentityReview(member);
         const faceNumber = faceNumberById[candidate.id];
         return <button className={`recognition-face-box ${candidate.is_manual ? "manual" : needsReview ? "needs-review" : "recognized"} ${selectedCandidateId === candidate.id ? "selected" : ""}`} type="button" key={candidate.id} aria-label={`${faceNumber}번 ${member?.name ?? "이름 확인 필요"} 얼굴`} onClick={() => focusCandidate(candidate.id)} style={{
           left: `${candidate.x / imageWidth * 100}%`,
