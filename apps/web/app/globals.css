@@ -257,31 +257,89 @@ nav .active{color:#e11d48;font-weight:700}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 .grid a{background:#fff;border-radius:14px;padding:13px 10px;color:#64748b;text-decoration:none;font-size:11px;box-shadow:0 2px 10px #0f172a0d}
 .grid strong{display:block;color:#111827;font-size:19px;margin-top:7px}
-.management-panel{background:#fff;border-radius:14px;padding:15px;margin-bottom:10px}
-.management-panel summary{font-weight:700;cursor:pointer}
-.management-panel .form{margin-top:16px}
-.account-management>.form+.form{border-top:1px solid #e2e8f0;margin-top:20px;padding-top:18px}
-.account-management h3{margin:0;font-size:16px}
-.member-list{display:grid;gap:8px}
-.member-list>div{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:13px}
-.member-list>div>div{display:grid;gap:4px;min-width:0}
-.member-list b{overflow-wrap:anywhere}
-.member-list>div.resting{opacity:.65;background:#f1f5f9}
-.member-list .member-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
-.member-list .rest-toggle{display:flex;align-items:center;gap:4px;font-size:12px;color:#475569;white-space:nowrap}
-.member-list .rest-toggle input{width:16px;height:16px;accent-color:#e11d48}
-.member-list .fixed-role{border-radius:8px;background:#e2e8f0;color:#334155;padding:7px 10px;font-size:12px;font-weight:700}
-.member-restore-button{border:1px solid #64748b;border-radius:8px;background:#fff;color:#475569;padding:7px 11px;font-weight:700}
-.member-restore-button:disabled,.member-delete-button:disabled{opacity:.5}
-.withdrawn-member-actions{display:flex;align-items:center;gap:6px}
-.member-delete-button{border:1px solid #dc2626;border-radius:8px;background:#fff;color:#dc2626;padding:7px 10px;font-weight:700;white-space:nowrap}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.members-page{background:linear-gradient(180deg,#fff 0,#f8fafc 220px)}
+.members-heading{align-items:flex-start;margin-bottom:20px}
+.members-heading h1{margin:0 0 5px;font-size:27px;letter-spacing:-.04em}
+.members-heading span{display:block;color:#64748b;font-size:11px;line-height:1.45}
+.members-heading .logout-button{margin-top:1px}
+.members-page>.notice{margin:0 0 12px;border:1px solid #fecdd3;font-size:12px;line-height:1.45}
+.management-stack{display:grid;gap:8px}
+.management-panel{margin:0;border:1px solid #edf0f5;border-radius:14px;background:#fff;padding:0;box-shadow:0 3px 12px #0f172a08;overflow:hidden}
+.management-panel summary{display:flex;align-items:center;min-height:62px;gap:10px;padding:13px 44px 13px 15px;position:relative;list-style:none;cursor:pointer}
+.management-panel summary::-webkit-details-marker{display:none}
+.management-panel summary::after{position:absolute;right:16px;top:50%;width:8px;height:8px;border-right:2px solid #94a3b8;border-bottom:2px solid #94a3b8;transform:translateY(-70%) rotate(45deg);transition:transform .18s ease;content:""}
+.management-panel[open] summary::after{transform:translateY(-25%) rotate(225deg)}
+.management-panel summary>span{display:grid;gap:3px;min-width:0}
+.management-panel summary b{font-size:15px;letter-spacing:-.02em}
+.management-panel summary small{color:#64748b;font-size:10px;font-weight:500}
+.management-panel[open]>summary{border-bottom:1px solid #f1f5f9;background:#fcfdff}
+.management-panel .form,.management-panel>.muted,.face-labeling-content{margin:0;padding:16px}
+.management-panel>.muted{padding-bottom:0;font-size:11px;line-height:1.5}
+.management-panel .form{gap:13px}
+.management-panel .form h3{margin:0;font-size:14px}
+.management-panel .form label{gap:6px;font-size:11px}
+.management-panel .form input,.management-panel .form select{min-height:42px;padding:10px;font-size:13px}
+.management-panel .form .muted{margin:0;font-size:10px;line-height:1.5}
+.management-panel .action-row{margin-top:0}
+.management-panel .secondary-button{margin:0;padding:8px 2px;font-size:12px}
+.account-management>.form+.form{border-top:1px solid #e2e8f0;margin:0;padding-top:16px}
+.account-management h3{margin:0;font-size:14px}
+.danger-panel{border-color:#fee2e2}
+.danger-panel summary b{color:#991b1b}
+.danger-guidance{margin:0;border-radius:9px;background:#fff7ed;color:#9a3412;padding:10px;font-size:10px;line-height:1.5}
 .withdrawal-management .danger-button{justify-self:start}
 .withdrawn-member-list{border-top:1px solid #e2e8f0;padding-top:14px}
-.withdrawn-member-list h3{margin:0 0 10px}
-.member-list small{color:#64748b}
-.member-list select{border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:7px}
-.member-list span{font-size:12px;color:#64748b}
-.face-labeling-entry .button{margin-bottom:4px}
+.withdrawn-member-list h3{margin:0 0 10px;font-size:13px}
+.withdrawn-member-actions{display:flex;align-items:center;gap:5px}
+.member-restore-button{border:1px solid #64748b;border-radius:8px;background:#fff;color:#475569;padding:7px 10px;font-size:11px;font-weight:700}
+.member-restore-button:disabled,.member-delete-button:disabled{opacity:.5}
+.member-delete-button{border:1px solid #dc2626;border-radius:8px;background:#fff;color:#dc2626;padding:7px 9px;font-size:11px;font-weight:700;white-space:nowrap}
+.default-duty-card{margin:10px 16px 16px;border:1px solid #eef2f7;padding:13px;box-shadow:none}
+.default-duty-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.duty-card .default-duty-heading h3{margin:0;font-size:14px}
+.default-duty-heading h3 span{color:#e11d48;font-size:10px}
+.default-duty-heading .small-button{padding:7px 10px;font-size:10px;font-weight:700}
+.default-duty-card .member-checks{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 0}
+.default-duty-card .member-checks label{display:flex;align-items:center;min-width:0;gap:4px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;padding:7px 5px;color:#475569;font-size:10px;line-height:1.2;overflow-wrap:anywhere;cursor:pointer}
+.default-duty-card .member-checks label:has(input:checked){border-color:#fda4af;background:#fff1f2;color:#9f1239;font-weight:700}
+.default-duty-card .member-checks input{flex:none;width:14px;height:14px;margin:0;accent-color:#e11d48}
+.face-labeling-content{display:grid;gap:10px}
+.face-labeling-content .muted{margin:0;font-size:11px;line-height:1.5}
+.face-labeling-entry .button{justify-self:start;margin:0;padding:9px 12px;font-size:11px}
+.members-directory{margin-top:27px}
+.members-list-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:11px}
+.members-list-heading>div{display:flex;align-items:center;gap:7px}
+.members-list-heading h2{margin:0;font-size:19px;letter-spacing:-.03em}
+.members-list-heading span{border-radius:999px;background:#fff1f2;color:#be123c;padding:3px 7px;font-size:10px;font-weight:800}
+.members-list-heading small{max-width:180px;color:#64748b;font-size:9px;line-height:1.4;text-align:right}
+.member-tools{display:grid;gap:8px;margin-bottom:8px}
+.member-search input{width:100%;height:42px;border:1px solid #dbe2ea;border-radius:11px;background:#fff;padding:0 13px;font:inherit;font-size:12px;box-shadow:0 2px 8px #0f172a08}
+.member-search input:focus{border-color:#fb7185;outline:2px solid #ffe4e6}
+.member-filter-row{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.member-filter-group{display:flex;min-width:0;border-radius:9px;background:#eef2f7;padding:3px}
+.member-filter-group button{min-width:43px;height:29px;border:0;border-radius:7px;background:transparent;color:#64748b;padding:0 8px;font-size:10px;font-weight:700;cursor:pointer}
+.member-filter-group button[aria-pressed="true"]{background:#fff;color:#be123c;box-shadow:0 1px 5px #0f172a12}
+.member-result-count{margin:0 1px 7px;color:#64748b;font-size:9px}
+.member-list{display:grid;gap:6px}
+.member-list>div{display:flex;justify-content:space-between;align-items:center;min-height:58px;gap:8px;border:1px solid #eef2f7;border-radius:11px;background:#fff;padding:9px 10px;box-shadow:0 2px 8px #0f172a07}
+.member-list>div>div{display:grid;gap:3px;min-width:0}
+.member-list b{font-size:13px;line-height:1.3;overflow-wrap:anywhere}
+.member-list small{color:#94a3b8;font-size:9px}
+.member-list>div.resting{border-color:#dbe2ea;background:#f1f5f9;box-shadow:none}
+.member-list>div.updating{opacity:.65}
+.member-identity{min-width:0}
+.member-name-row{display:flex!important;align-items:center;gap:5px}
+.member-status-badge{flex:none;border-radius:999px;background:#dbe2ea;color:#475569!important;padding:2px 6px;font-size:8px!important;font-weight:800}
+.member-list .member-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:nowrap;gap:6px}
+.member-list select{width:78px;height:34px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:0 7px;font-size:11px}
+.member-list .rest-toggle{display:flex;align-items:center;gap:3px;border-left:1px solid #e2e8f0;padding-left:6px;color:#475569;white-space:nowrap;cursor:pointer}
+.member-list .rest-toggle input{width:17px;height:17px;margin:0;accent-color:#e11d48}
+.member-list .rest-toggle span{font-size:9px;color:#64748b}
+.member-list .fixed-role{border-radius:8px;background:#e2e8f0;color:#334155;padding:7px 9px;font-size:10px;font-weight:800}
+.member-empty-state{display:grid!important;justify-items:center!important;gap:5px!important;padding:24px 12px!important;text-align:center}
+.member-empty-state b{font-size:12px}
+@media (max-width:379px){.members-page{padding-right:14px;padding-left:14px}.members-heading h1{font-size:25px}.members-heading span{font-size:10px}.member-filter-group button{min-width:39px;padding:0 6px}.members-list-heading small{max-width:145px}.member-list>div{padding:8px}.member-list select{width:73px}.default-duty-card .member-checks label{font-size:9px}}
 .face-labeling-summary{display:grid;gap:10px;margin-bottom:14px}
 .face-labeling-summary p{margin:0}
 .face-labeling-summary .button{justify-self:start}

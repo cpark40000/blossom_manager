@@ -39,6 +39,9 @@ export default function MembersPage() {
   const [issuingAccount, setIssuingAccount] = useState(false);
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [deletingMemberId, setDeletingMemberId] = useState<string | null>(null);
+  const [memberQuery, setMemberQuery] = useState("");
+  const [memberStatusFilter, setMemberStatusFilter] = useState<"ALL" | "ACTIVE" | "RESTING">("ALL");
+  const [memberRoleFilter, setMemberRoleFilter] = useState<"ALL" | "MEMBER" | "STAFF">("ALL");
 
   async function load() {
     try {
@@ -77,6 +80,16 @@ export default function MembersPage() {
     if (item.started_at <= today && (!item.ended_at || item.ended_at >= today) && !result[item.member_id]) result[item.member_id] = item.position;
     return result;
   }, {}), [positions, today]);
+  const visibleMembers = useMemo(() => {
+    const query = memberQuery.trim().toLocaleLowerCase("ko-KR");
+    return currentMembers.filter(member => {
+      const isStaff = member.system_role !== "MEMBER" || Boolean(activePosition[member.id]);
+      const matchesQuery = !query || `${member.name} ${member.nickname ?? ""}`.toLocaleLowerCase("ko-KR").includes(query);
+      const matchesStatus = memberStatusFilter === "ALL" || member.status === memberStatusFilter;
+      const matchesRole = memberRoleFilter === "ALL" || (memberRoleFilter === "STAFF" ? isStaff : !isStaff);
+      return matchesQuery && matchesStatus && matchesRole;
+    });
+  }, [activePosition, currentMembers, memberQuery, memberRoleFilter, memberStatusFilter]);
   const withdrawableMembers = useMemo(() => members.filter(member => {
     const position = activePosition[member.id];
     return member.status !== "LEFT"
@@ -199,15 +212,16 @@ export default function MembersPage() {
     finally { setSavingDuty(null); }
   }
 
-  return <main><header className="page-heading"><div><p>계정·직책</p><h1>회원 관리</h1></div><button className="logout-button" type="button" onClick={() => { clearToken(); router.replace("/login"); }}>로그아웃</button></header>
+  return <main className="members-page"><header className="page-heading members-heading"><div><h1>회원 관리</h1><span>{canManage ? "회원과 운영 설정을 한곳에서 관리하세요" : "내 계정과 회원 명단을 확인하세요"}</span></div><button className="logout-button" type="button" onClick={() => { clearToken(); router.replace("/login"); }}>로그아웃</button></header>
     {message && <p className="notice">{message}</p>}
-    <details className="management-panel" open={!me?.nickname}><summary>내 닉네임 설정</summary><form className="form" onSubmit={saveNickname}>
+    <section className="management-stack" aria-label="회원 관리 메뉴">
+    <details className="management-panel" open={!me?.nickname}><summary><span><b>내 계정 설정</b><small>닉네임과 비밀번호 관리</small></span></summary><form className="form" onSubmit={saveNickname}>
       <p className="muted">활동 내역에는 이름(닉네임)으로 표시됩니다. 닉네임은 다른 회원과 중복될 수 없습니다.</p>
       <label>닉네임<input maxLength={100} value={nickname} onChange={e => { setNickname(e.target.value); setNicknameAvailable(null); }} /></label>
       <div className="action-row"><button type="button" className="secondary-action" onClick={checkNickname}>중복 확인</button><button disabled={nicknameAvailable !== true}>닉네임 저장</button></div>
       <Link className="secondary-button" href="/change-password">비밀번호 변경</Link>
     </form></details>
-    {canManage && <details className="management-panel"><summary>회원·로그인 계정 등록</summary><div className="account-management"><form className="form" onSubmit={createMember}>
+    {canManage && <details className="management-panel"><summary><span><b>회원·로그인 계정 등록</b><small>신규 회원 등록과 계정 발급</small></span></summary><div className="account-management"><form className="form" onSubmit={createMember}>
       <h3>새 회원 등록</h3>
       <label>이름<input required value={form.name} onChange={e => setForm(current => ({ ...current, name: e.target.value }))} /></label>
       <label>휴대폰 번호 (선택)<input type="tel" inputMode="numeric" autoComplete="tel" placeholder="나중에 입력 가능" value={form.login_id} onChange={e => setForm(current => ({ ...current, login_id: e.target.value }))} /></label>
@@ -228,33 +242,38 @@ export default function MembersPage() {
         <button type="button" disabled={!resetMemberId || updatingMemberId !== null} onClick={resetPassword}>{updatingMemberId === resetMemberId ? "재설정 중…" : "1234로 재설정"}</button>
       </div>}
     </div></details>}
-    {canManage && <details className="management-panel"><summary>회원 탈퇴 관리</summary><div className="form withdrawal-management">
+    {canManage && <details className="management-panel danger-panel"><summary><span><b>회원 탈퇴 관리</b><small>탈퇴, 복구 및 영구 삭제</small></span></summary><div className="form withdrawal-management">
+      <p className="danger-guidance">탈퇴 시 활동 기록은 보관됩니다. 영구 삭제는 모든 개인 기록을 삭제하며 복구할 수 없습니다.</p>
       <label>탈퇴할 회원<select value={withdrawMemberId} onChange={event => setWithdrawMemberId(event.target.value)}><option value="">회원을 선택해주세요</option>{withdrawableMembers.map(member => <option value={member.id} key={member.id}>{memberDisplayName(member)}{activePosition[member.id] ? ` · ${positionLabels[activePosition[member.id]]}` : ""}</option>)}</select></label>
       <button className="danger-button" type="button" disabled={!withdrawMemberId} onClick={() => { const member = withdrawableMembers.find(item => item.id === withdrawMemberId); if (member) withdrawMember(member); }}>회원 탈퇴</button>
       {withdrawnMembers.length > 0 && <div className="withdrawn-member-list"><h3>탈퇴 회원 {withdrawnMembers.length}명</h3><div className="member-list">{withdrawnMembers.map(member => <div key={member.id}><div><b>{memberDisplayName(member)}</b><small>기존 활동 기록 보관 중</small></div><div className="withdrawn-member-actions"><button className="member-restore-button" disabled={updatingMemberId !== null || deletingMemberId !== null} type="button" onClick={() => changeStatus(member.id, "ACTIVE")}>{updatingMemberId === member.id ? "복구 중…" : "복구"}</button><button className="member-delete-button" disabled={updatingMemberId !== null || deletingMemberId !== null} type="button" onClick={() => permanentlyDeleteMember(member)}>{deletingMemberId === member.id ? "삭제 중…" : "영구 삭제"}</button></div></div>)}</div></div>}
     </div></details>}
-    {canManage && <details className="management-panel"><summary>기본 당번 관리</summary>
+    {canManage && <details className="management-panel"><summary><span><b>기본 당번 관리</b><small>일정 생성 시 자동 배정할 회원</small></span></summary>
       <p className="muted">새 일정을 만들 때 선택된 회원이 해당 당번으로 자동 배정됩니다.</p>
       {(["VEST", "WATER"] as DutyType[]).map(dutyType => {
         const isSaved = hasSameMembers(defaultDuties[dutyType], savedDefaultDuties[dutyType]);
         const isSaving = savingDuty === dutyType;
-        return <div className="duty-card" key={dutyType}>
-          <h3>{dutyLabels[dutyType]} 당번</h3>
+        return <div className="duty-card default-duty-card" key={dutyType}>
+          <div className="default-duty-heading"><h3>{dutyLabels[dutyType]} 당번 <span>{defaultDuties[dutyType].length}명</span></h3><button className={`small-button${isSaved ? " saved" : ""}`} disabled={isSaved || savingDuty !== null} type="button" onClick={() => saveDefaultDuty(dutyType)}>{isSaving ? "저장 중…" : isSaved ? "저장 완료" : "저장"}</button></div>
           <div className="member-checks">{members.filter(member => member.status === "ACTIVE").map(member => <label key={member.id}>
             <input type="checkbox" disabled={savingDuty !== null} checked={defaultDuties[dutyType].includes(member.id)} onChange={event => setDefaultDuties(current => ({ ...current, [dutyType]: event.target.checked ? [...current[dutyType], member.id] : current[dutyType].filter(id => id !== member.id) }))} />
             {memberDisplayName(member)}
           </label>)}</div>
-          <button className={`small-button${isSaved ? " saved" : ""}`} disabled={isSaved || savingDuty !== null} type="button" onClick={() => saveDefaultDuty(dutyType)}>{isSaving ? "저장 중…" : isSaved ? "저장 완료" : "저장"}</button>
         </div>;
       })}
     </details>}
-    {role === "ADMIN" && <section className="face-labeling-entry"><h2>개발 도구</h2><Link className="button" href="/face-labeling">단체 사진 얼굴 라벨링</Link><p className="muted">관리자만 접근할 수 있으며 라벨 결과가 출석에 자동 반영되지는 않습니다.</p></section>}
-    <section><h2>회원 {currentMembers.length}명</h2><div className="member-list">{currentMembers.map(member => {
+    {role === "ADMIN" && <details className="management-panel face-labeling-entry"><summary><span><b>얼굴 라벨링</b><small>관리자 전용 개발 도구</small></span></summary><div className="face-labeling-content"><p className="muted">단체 사진의 얼굴과 회원 이름을 연결하고 인식 모델을 관리합니다.</p><Link className="button" href="/face-labeling">얼굴 라벨링 열기</Link></div></details>}
+    </section>
+    <section className="members-directory"><div className="members-list-heading"><div><h2>회원</h2><span>{currentMembers.length}명</span></div>{canManage && <small>권한과 휴식 상태는 선택 즉시 저장됩니다</small>}</div>
+      <div className="member-tools"><label className="member-search"><span className="sr-only">회원 검색</span><input type="search" placeholder="이름 또는 닉네임 검색" value={memberQuery} onChange={event => setMemberQuery(event.target.value)} /></label>
+        <div className="member-filter-row"><div className="member-filter-group" aria-label="상태 필터">{([{"value":"ALL","label":"전체"},{"value":"ACTIVE","label":"활동"},{"value":"RESTING","label":"휴식"}] as const).map(filter => <button type="button" key={filter.value} aria-pressed={memberStatusFilter === filter.value} onClick={() => setMemberStatusFilter(filter.value)}>{filter.label}</button>)}</div><div className="member-filter-group" aria-label="역할 필터">{([{"value":"ALL","label":"모두"},{"value":"MEMBER","label":"회원"},{"value":"STAFF","label":"운영진"}] as const).map(filter => <button type="button" key={filter.value} aria-pressed={memberRoleFilter === filter.value} onClick={() => setMemberRoleFilter(filter.value)}>{filter.label}</button>)}</div></div>
+      </div>
+      <p className="member-result-count">검색 결과 {visibleMembers.length}명</p>
+      <div className="member-list">{visibleMembers.map(member => {
       const position = activePosition[member.id];
       const fixedRole = member.system_role === "ADMIN" ? "관리자" : position === "DIRECTOR" || position === "COACH" ? positionLabels[position] : null;
-      const memberStateLabel = [member.status === "RESTING" ? "휴식 중" : "", member.nickname ? "" : "닉네임 미설정"].filter(Boolean).join(" · ");
-      return <div className={member.status === "RESTING" ? "resting" : ""} key={member.id}><div><b>{memberDisplayName(member)}</b>{memberStateLabel && <small>{memberStateLabel}</small>}</div><div className="member-actions">{fixedRole ? <span className="fixed-role">{fixedRole}</span> : canManage ? <select aria-label={`${member.name} 직책`} disabled={updatingMemberId !== null || deletingMemberId !== null} value={position ?? "MEMBER"} onChange={event => changePosition(member.id, event.target.value === "MEMBER" ? null : event.target.value as Position)}><option value="MEMBER">회원</option><option value="PRESIDENT">회장</option><option value="CAPTAIN">주장</option><option value="VICE_CAPTAIN">부주장</option><option value="TREASURER">총무</option></select> : <span>{position ? positionLabels[position] : "회원"}</span>}{canManage && <label className="rest-toggle"><input type="checkbox" checked={member.status === "RESTING"} disabled={updatingMemberId !== null || deletingMemberId !== null || (role !== "ADMIN" && member.system_role === "ADMIN")} onChange={event => changeStatus(member.id, event.target.checked ? "RESTING" : "ACTIVE")} />휴식</label>}</div></div>;
-    })}</div></section>
+      return <div className={`${member.status === "RESTING" ? "resting " : ""}${updatingMemberId === member.id ? "updating" : ""}`} key={member.id}><div className="member-identity"><div className="member-name-row"><b>{memberDisplayName(member)}</b>{member.status === "RESTING" && <span className="member-status-badge">휴식</span>}</div>{!member.nickname && <small>닉네임 미설정</small>}</div><div className="member-actions">{fixedRole ? <span className="fixed-role">{fixedRole}</span> : canManage ? <select aria-label={`${member.name} 직책`} disabled={updatingMemberId !== null || deletingMemberId !== null} value={position ?? "MEMBER"} onChange={event => changePosition(member.id, event.target.value === "MEMBER" ? null : event.target.value as Position)}><option value="MEMBER">회원</option><option value="PRESIDENT">회장</option><option value="CAPTAIN">주장</option><option value="VICE_CAPTAIN">부주장</option><option value="TREASURER">총무</option></select> : <span>{position ? positionLabels[position] : "회원"}</span>}{canManage && <label className="rest-toggle"><input aria-label={`${memberDisplayName(member)} 휴식 상태`} type="checkbox" checked={member.status === "RESTING"} disabled={updatingMemberId !== null || deletingMemberId !== null || (role !== "ADMIN" && member.system_role === "ADMIN")} onChange={event => changeStatus(member.id, event.target.checked ? "RESTING" : "ACTIVE")} /><span>{updatingMemberId === member.id ? "저장 중" : "휴식"}</span></label>}</div></div>;
+    })}{visibleMembers.length === 0 && <div className="member-empty-state"><b>조건에 맞는 회원이 없습니다.</b><small>검색어나 필터를 변경해주세요.</small></div>}</div></section>
     <BottomNav />
   </main>;
 }
