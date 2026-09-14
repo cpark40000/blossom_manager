@@ -42,7 +42,7 @@ export default function CalendarPage() {
   }, [month, year]);
 
   return <main>
-    <header className="page-heading"><div><p>{year}년 {month + 1}월</p><h1>블라썸 캘린더</h1></div></header>
+    <header className="page-heading calendar-heading"><div><p>{year}년 {month + 1}월</p><h1>블라썸 캘린더</h1></div><img className="calendar-logo" src="/blossom-logo.png" alt="블라썸 풋살 로고" /></header>
     <div className="month-controls"><button onClick={() => setCursor(new Date(year, month - 1, 1))}>이전</button><input
       className="month-input"
       type="month"
