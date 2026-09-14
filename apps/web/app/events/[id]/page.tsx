@@ -31,6 +31,7 @@ export default function EventDetailPage() {
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [recognitions, setRecognitions] = useState<Recognition[]>([]);
   const [recognizingPhotoId, setRecognizingPhotoId] = useState<string | null>(null);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -88,6 +89,18 @@ export default function EventDetailPage() {
       setMessage(recognition.status === "READY" ? `얼굴 후보 ${recognition.candidates.length}개를 만들었습니다.` : recognition.error || "얼굴 후보 생성에 실패했습니다.");
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : "얼굴 후보를 만들지 못했습니다."); }
     finally { setRecognizingPhotoId(null); }
+  }
+
+  async function deletePhoto(photo: Photo) {
+    if (deletingPhotoId || !window.confirm("이 사진과 생성된 얼굴 후보를 삭제할까요? 이미 확정한 공식 출석은 유지됩니다.")) return;
+    setDeletingPhotoId(photo.id); setMessage("");
+    try {
+      await apiFetch(`/events/${id}/photos/${photo.id}`, { method: "DELETE" });
+      setPhotos(current => current.filter(item => item.id !== photo.id));
+      setRecognitions(current => current.filter(item => item.event_photo_id !== photo.id));
+      setMessage("사진을 삭제했습니다.");
+    } catch (reason) { setMessage(reason instanceof Error ? reason.message : "사진을 삭제하지 못했습니다."); }
+    finally { setDeletingPhotoId(null); }
   }
 
   function beginEdit() {
@@ -181,7 +194,7 @@ export default function EventDetailPage() {
     <section><h2>사진</h2><label className="upload-button event-detail-action">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p>
       {canConfirm && photos.length > 0 && <div className="photo-recognition-list">{photos.map((photo, index) => {
         const recognition = recognitions.find(item => item.event_photo_id === photo.id);
-        return <div key={photo.id}><span>사진 {photos.length - index}</span>{recognition?.status === "READY" ? <Link href={`/events/${id}/recognition/${recognition.id}`}>후보 {recognition.candidates.length}명 검토</Link> : <button type="button" disabled={recognizingPhotoId !== null} onClick={() => recognizePhoto(photo.id)}>{recognizingPhotoId === photo.id ? "분석 중…" : recognition?.status === "FAILED" ? "다시 확인" : "얼굴 후보 생성"}</button>}</div>;
+        return <div key={photo.id}><span>사진 {photos.length - index}</span><div className="photo-recognition-actions">{recognition?.status === "READY" ? <Link href={`/events/${id}/recognition/${recognition.id}`}>후보 {recognition.candidates.length}명 검토</Link> : <button type="button" disabled={recognizingPhotoId !== null || deletingPhotoId !== null} onClick={() => recognizePhoto(photo.id)}>{recognizingPhotoId === photo.id ? "분석 중…" : recognition?.status === "FAILED" ? "다시 확인" : "얼굴 후보 생성"}</button>}<button className="photo-delete-button" type="button" disabled={recognizingPhotoId !== null || deletingPhotoId !== null} onClick={() => deletePhoto(photo)}>{deletingPhotoId === photo.id ? "삭제 중…" : "삭제"}</button></div></div>;
       })}</div>}
     </section>
     {me && <DutyManager eventId={id} members={members.filter(member => member.status === "ACTIVE")} canRecordFulfillment={!isFutureEvent} />}

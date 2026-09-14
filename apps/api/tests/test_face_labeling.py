@@ -239,6 +239,17 @@ def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> N
         assert restaged.status_code == 200
         assert restaged.json()["staged"] == 0
         assert session.query(AttendanceRecord).filter_by(event_id=event.id, member_id=member.id).one_or_none() is None
+        event_id = event.id
+        photo_id = photo.id
+        recognition_id = recognition.id
+        assert client.delete(
+            f"/events/{event_id}/photos/{photo_id}", headers=member_headers
+        ).status_code == 403
+        assert client.delete(
+            f"/events/{event_id}/photos/{photo_id}", headers=admin_headers
+        ).status_code == 204
+        assert session.get(EventPhoto, photo_id) is None
+        assert session.get(EventPhotoRecognition, recognition_id) is None
     finally:
         app.dependency_overrides.clear()
         session.close()

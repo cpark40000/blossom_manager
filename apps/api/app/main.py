@@ -1018,6 +1018,42 @@ def list_event_photos(event_id: str, _: Member = Depends(current_member), sessio
     return list(session.scalars(select(EventPhoto).where(EventPhoto.event_id == event_id).order_by(EventPhoto.created_at.desc())))
 
 
+@app.delete("/events/{event_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event_photo(
+    event_id: str,
+    photo_id: str,
+    actor: Member = Depends(current_member),
+    session: Session = Depends(get_session),
+) -> None:
+    photo = session.get(EventPhoto, photo_id)
+    if photo is None or photo.event_id != event_id:
+        raise HTTPException(status_code=404, detail="photo not found")
+    if photo.uploaded_by != actor.id and actor.system_role not in (SystemRole.ADMIN, SystemRole.OPERATOR):
+        raise HTTPException(status_code=403, detail="cannot delete another member's photo")
+    recognition_ids = list(session.scalars(select(EventPhotoRecognition.id).where(
+        EventPhotoRecognition.event_photo_id == photo.id
+    )))
+    if recognition_ids:
+        session.query(AttendanceRecord).filter(
+            AttendanceRecord.source == AttendanceSource.FACE_REVIEW,
+            AttendanceRecord.source_reference_id.in_(recognition_ids),
+            AttendanceRecord.confirmed_at.is_(None),
+        ).delete(synchronize_session=False)
+        session.query(FaceRecognitionCandidate).filter(
+            FaceRecognitionCandidate.recognition_id.in_(recognition_ids)
+        ).delete(synchronize_session=False)
+        session.query(EventPhotoRecognition).filter(
+            EventPhotoRecognition.id.in_(recognition_ids)
+        ).delete(synchronize_session=False)
+    storage_key = photo.storage_key
+    session.delete(photo)
+    session.commit()
+    try:
+        photo_storage().delete(storage_key)
+    except Exception:
+        logger.exception("failed to delete event photo from storage", extra={"storage_key": storage_key})
+
+
 @app.get("/photos/{photo_id}/content")
 def get_photo_content(photo_id: str, _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)):
     photo = session.get(EventPhoto, photo_id)
