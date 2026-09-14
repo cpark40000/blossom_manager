@@ -427,7 +427,7 @@ def predict_sface_faces(
         raise FileNotFoundError("face recognition model artifact is missing")
     artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
     algorithm = artifact.get("algorithm", "SFACE_CENTROID")
-    margin_threshold = float(artifact.get("validation", {}).get("recommended_margin", 0.0))
+    margin_threshold = float(artifact.get("validation", {}).get("recommended_margin", 0.04))
     centroids = {
         member_id: np.asarray(values, dtype=np.float32)
         for member_id, values in artifact["centroids"].items()

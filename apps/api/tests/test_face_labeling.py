@@ -220,6 +220,35 @@ def test_sface_predictor_uses_selected_sample_classifier(tmp_path, monkeypatch) 
     assert prediction[1] == "member-a"
 
 
+def test_sface_predictor_applies_safe_margin_to_legacy_artifact(tmp_path, monkeypatch) -> None:
+    artifact = {
+        "algorithm": "SFACE_CENTROID",
+        "centroids": {
+            "member-a": [1.0, 0.0],
+            "member-b": [0.9998, 0.019999],
+        },
+        "samples": {},
+    }
+    artifact_path = tmp_path / "legacy.sface.json"
+    artifact_path.write_text(json.dumps(artifact), encoding="utf-8")
+    monkeypatch.setattr(face_labeling, "create_sface_recognizer", lambda *_: object())
+    monkeypatch.setattr(
+        face_labeling,
+        "sface_embedding",
+        lambda *_: np.asarray([1.0, 0.0], dtype=np.float32),
+    )
+
+    prediction = predict_sface_faces(
+        np.zeros((32, 32, 3), dtype=np.uint8),
+        [DetectedFace(0, 0, 32, 32, 0.99)],
+        tmp_path / "recognizer.onnx",
+        tmp_path,
+        artifact_path.name,
+        distance_threshold=1.0,
+    )[0]
+    assert prediction[1] is None
+
+
 def test_sface_predictor_rejects_ambiguous_top_two_match(tmp_path, monkeypatch) -> None:
     artifact = {
         "algorithm": "SFACE_CENTROID",
