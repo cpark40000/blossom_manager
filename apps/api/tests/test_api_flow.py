@@ -284,6 +284,12 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         october = client.get("/awards/attendance?year=2026&month=10", headers=headers).json()
         cooled_down = next(item for item in october["candidates"] if item["member_id"] == member.id)
         assert cooled_down["exclusion_reason"] == "COOLDOWN"
+        assert client.delete("/awards/attendance/2026/9", headers=low_score_headers).status_code == 403
+        cancelled_award = client.delete("/awards/attendance/2026/9", headers=headers)
+        assert cancelled_award.status_code == 200
+        assert cancelled_award.json()["deleted"] == 2
+        assert client.get("/awards/attendance?year=2026&month=9", headers=headers).json()["winners"] == []
+        assert client.get("/awards/attendance/history", headers=headers).json() == []
 
         dashboard = client.get("/dashboard", headers=headers)
         assert dashboard.status_code == 200

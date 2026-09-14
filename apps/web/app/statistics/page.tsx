@@ -105,6 +105,14 @@ export default function StatisticsPage() {
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "수상 결과를 저장하지 못했습니다."); }
   }
 
+  async function cancelDecision() {
+    if (!window.confirm(`${year}년 ${monthNumber}월 출석왕 확정을 취소할까요?\n출석 기록과 점수는 그대로 유지됩니다.`)) return;
+    try {
+      await apiFetch(`/awards/attendance/${year}/${monthNumber}`, { method: "DELETE" });
+      await load();
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "출석왕 확정을 취소하지 못했습니다."); }
+  }
+
   return <main><header className="page-heading"><div><p>운영 통계</p><h1>통계·출석왕</h1></div><input className="month-input" type="month" value={month} onChange={event => setMonth(event.target.value)} /></header>
     {loading && <p className="muted">집계 중…</p>}{message && <p className="notice">{message}</p>}
     <div className="statistics-categories">{categoryLabels.map(item => <button aria-pressed={category === item.value} className={category === item.value ? "active" : ""} onClick={() => setCategory(item.value)} key={item.value}>{item.label}</button>)}</div>
@@ -124,7 +132,7 @@ export default function StatisticsPage() {
     </section>}
     {category === "AWARD" && <section><h2>이번달 출석왕</h2>{award.period_start && award.period_end && <p className="award-period">선정 기간: {formatAwardDate(award.period_start)}~{formatAwardDate(award.period_end)}</p>}<p className="muted">동점은 이전 선정 기간 점수가 높은 순이며, 계속 동점인 최고 후보만 운영진이 단독 또는 공동 수상으로 결정할 수 있습니다.</p><div className="candidate-list">{award.candidates.map(item => <label className={!item.eligible ? "excluded" : ""} key={item.member_id}><input type="checkbox" disabled={!canDecide || !item.selectable} checked={selected.includes(item.member_id)} onChange={event => setSelected(current => event.target.checked ? [...current, item.member_id] : current.filter(id => id !== item.member_id))} /><b>{item.rank ? `${item.is_tied ? "공동 " : ""}${item.rank}위 ` : ""}{displayName[item.member_id] ?? "회원"}</b><span>선정 기간 {item.score}점 · 이전 기간 {item.previous_month_score}점</span>{item.selectable && <small>수상 결정 가능</small>}{item.exclusion_reason && <small>{reasonLabel[item.exclusion_reason] ?? item.exclusion_reason}</small>}</label>)}</div>
       {canDecide && <div className="award-decision"><textarea placeholder="동점 또는 공동 수상 결정 사유" value={reason} onChange={event => setReason(event.target.value)} /><button onClick={decide}>수상 결과 저장</button></div>}
-      {award.winners.length > 0 && <p className="winner">현재 수상자: {award.winners.map(item => displayName[item.member_id] ?? "회원").join(", ")}</p>}
+      {award.winners.length > 0 && <div className="winner-result"><p className="winner">현재 수상자: {award.winners.map(item => displayName[item.member_id] ?? "회원").join(", ")}</p>{canDecide && <button type="button" onClick={cancelDecision}>선정 취소</button>}</div>}
     </section>}<BottomNav />
   </main>;
 }

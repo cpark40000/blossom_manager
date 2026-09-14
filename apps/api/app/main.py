@@ -1097,3 +1097,11 @@ def decide_attendance_award(year: int, month: int, payload: AwardDecision, actor
         ))
     session.commit()
     return {"saved": len(winner_ids)}
+
+
+@app.delete("/awards/attendance/{year}/{month}")
+def cancel_attendance_award(year: int, month: int, _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
+    award_month, _ = month_bounds(year, month)
+    deleted = session.query(AttendanceAward).filter_by(award_month=award_month).delete()
+    session.commit()
+    return {"deleted": deleted}
