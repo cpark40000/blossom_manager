@@ -112,6 +112,7 @@ nav .active{color:#e11d48;font-weight:700}
 .candidate-list label small{grid-column:2/4;color:#b45309}
 .candidate-list label.excluded{opacity:.55}
 .award-decision{display:grid;gap:8px;margin-top:12px}
+.award-period{margin:0 0 8px;font-weight:700;color:#be123c}
 .award-decision textarea{min-height:65px;border:1px solid #cbd5e1;border-radius:9px;padding:10px}
 .award-decision button{border:0;border-radius:9px;background:#e11d48;color:#fff;padding:11px;font-weight:700}
 .winner{background:#fff1f2;border-radius:10px;padding:12px;color:#be123c;font-weight:700}

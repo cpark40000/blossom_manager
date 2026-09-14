@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from app.models import AttendanceStatus, EventStatus
 
@@ -38,6 +38,12 @@ class AwardScore:
     previous_month_score: float
     eligible: bool
     exclusion_reason: str | None
+
+
+def award_period_bounds(year: int, month: int) -> tuple[date, date]:
+    award_month = date(year, month, 1)
+    previous_month = award_month - timedelta(days=1)
+    return previous_month.replace(day=21), award_month.replace(day=20)
 
 
 def calculate_award_scores(members: list[AwardMember], events: list[AwardEvent], records: list[AwardAttendance], period_start: date, period_end: date, prior_winner_ids: set[str], previous_scores: dict[str, float]) -> list[AwardScore]:

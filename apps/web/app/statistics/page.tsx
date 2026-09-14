@@ -8,7 +8,7 @@ import { ApiError, apiFetch, clubMonthKey, clubMonthUtcRange, Member, memberDisp
 type AttendanceStat = { member_id: string; eligible_events: number; attended_events: number; attendance_rate: number };
 type DutyStat = { member_id: string; nickname: string; assigned: Record<string, number>; fulfilled: Record<string, number>; substituted: Record<string, number> };
 type Candidate = { member_id: string; nickname: string; score: number; previous_month_score: number; eligible: boolean; selectable: boolean; exclusion_reason: string | null; rank: number | null; is_tied: boolean };
-type AwardData = { candidates: Candidate[]; winners: { member_id: string; score: number; award_type: string; decision_reason: string | null }[] };
+type AwardData = { period_start: string; period_end: string; candidates: Candidate[]; winners: { member_id: string; score: number; award_type: string; decision_reason: string | null }[] };
 type StatisticsCategory = "AWARD" | "ATTENDANCE" | "VEST" | "WATER";
 const reasonLabel: Record<string, string> = { INACTIVE: "휴식/비활동", NOT_JOINED: "가입 전", EXCLUDED_POSITION: "감독·코치/제외", COOLDOWN: "최근 3개월 수상" };
 const categoryLabels: { value: StatisticsCategory; label: string }[] = [
@@ -17,6 +17,11 @@ const categoryLabels: { value: StatisticsCategory; label: string }[] = [
   { value: "VEST", label: "조끼 당번" },
   { value: "WATER", label: "물 당번" },
 ];
+
+function formatAwardDate(value: string) {
+  const [, month, day] = value.split("-").map(Number);
+  return `${month}월 ${day}일`;
+}
 
 function buildDutyGroups(dutyType: "VEST" | "WATER", defaultMemberIds: string[], duties: DutyStat[], members: Member[]) {
   const statByMemberId = new Map(duties.map(item => [item.member_id, item]));
@@ -40,7 +45,7 @@ export default function StatisticsPage() {
   const [duties, setDuties] = useState<DutyStat[]>([]);
   const [vestDefaultMemberIds, setVestDefaultMemberIds] = useState<string[]>([]);
   const [waterDefaultMemberIds, setWaterDefaultMemberIds] = useState<string[]>([]);
-  const [award, setAward] = useState<AwardData>({ candidates: [], winners: [] });
+  const [award, setAward] = useState<AwardData>({ period_start: "", period_end: "", candidates: [], winners: [] });
   const [role, setRole] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [reason, setReason] = useState("");
@@ -107,7 +112,7 @@ export default function StatisticsPage() {
       <h3 className="helper-title">도움을 준 사람들 <span aria-hidden="true">♥</span></h3>
       {waterGroups.helpers.length > 0 ? <div className="stats-list">{waterGroups.helpers.map(member => <div className="duty-stat" key={member.id}><b>{member.name}</b><span>수행 {waterGroups.statByMemberId.get(member.id)?.fulfilled.WATER ?? 0}회</span></div>)}</div> : <p className="muted">아직 도움을 준 기록이 없습니다.</p>}
     </section>}
-    {category === "AWARD" && <section><h2>이번달 출석왕</h2><p className="muted">동점은 전달 점수가 높은 순이며, 계속 동점인 최고 후보만 운영진이 단독 또는 공동 수상으로 결정할 수 있습니다.</p><div className="candidate-list">{award.candidates.map(item => <label className={!item.eligible ? "excluded" : ""} key={item.member_id}><input type="checkbox" disabled={!canDecide || !item.selectable} checked={selected.includes(item.member_id)} onChange={event => setSelected(current => event.target.checked ? [...current, item.member_id] : current.filter(id => id !== item.member_id))} /><b>{item.rank ? `${item.is_tied ? "공동 " : ""}${item.rank}위 ` : ""}{displayName[item.member_id] ?? "회원"}</b><span>이번 달 {item.score}점 · 전달 {item.previous_month_score}점</span>{item.selectable && <small>수상 결정 가능</small>}{item.exclusion_reason && <small>{reasonLabel[item.exclusion_reason] ?? item.exclusion_reason}</small>}</label>)}</div>
+    {category === "AWARD" && <section><h2>이번달 출석왕</h2>{award.period_start && award.period_end && <p className="award-period">선정 기간: {formatAwardDate(award.period_start)}~{formatAwardDate(award.period_end)}</p>}<p className="muted">동점은 이전 선정 기간 점수가 높은 순이며, 계속 동점인 최고 후보만 운영진이 단독 또는 공동 수상으로 결정할 수 있습니다.</p><div className="candidate-list">{award.candidates.map(item => <label className={!item.eligible ? "excluded" : ""} key={item.member_id}><input type="checkbox" disabled={!canDecide || !item.selectable} checked={selected.includes(item.member_id)} onChange={event => setSelected(current => event.target.checked ? [...current, item.member_id] : current.filter(id => id !== item.member_id))} /><b>{item.rank ? `${item.is_tied ? "공동 " : ""}${item.rank}위 ` : ""}{displayName[item.member_id] ?? "회원"}</b><span>선정 기간 {item.score}점 · 이전 기간 {item.previous_month_score}점</span>{item.selectable && <small>수상 결정 가능</small>}{item.exclusion_reason && <small>{reasonLabel[item.exclusion_reason] ?? item.exclusion_reason}</small>}</label>)}</div>
       {canDecide && <div className="award-decision"><textarea placeholder="동점 또는 공동 수상 결정 사유" value={reason} onChange={event => setReason(event.target.value)} /><button onClick={decide}>수상 결과 저장</button></div>}
       {award.winners.length > 0 && <p className="winner">현재 수상자: {award.winners.map(item => displayName[item.member_id] ?? "회원").join(", ")}</p>}
     </section>}<BottomNav />

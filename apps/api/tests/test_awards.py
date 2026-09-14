@@ -1,7 +1,31 @@
 from datetime import date
 
-from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
+from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.models import AttendanceStatus, EventStatus
+
+
+def test_award_period_runs_from_previous_month_21_to_current_month_20() -> None:
+    period_start, period_end = award_period_bounds(2026, 9)
+    assert period_start == date(2026, 8, 21)
+    assert period_end == date(2026, 9, 20)
+
+    events = [
+        AwardEvent("before", date(2026, 8, 20), True, False, EventStatus.COMPLETED),
+        AwardEvent("start", date(2026, 8, 21), True, False, EventStatus.COMPLETED),
+        AwardEvent("end", date(2026, 9, 20), True, False, EventStatus.COMPLETED),
+        AwardEvent("after", date(2026, 9, 21), True, False, EventStatus.COMPLETED),
+    ]
+    records = [AwardAttendance("member", event.id, AttendanceStatus.PRESENT) for event in events]
+    scores = calculate_award_scores(
+        [AwardMember("member", date(2026, 1, 1))],
+        events,
+        records,
+        period_start,
+        period_end,
+        set(),
+        {},
+    )
+    assert scores[0].score == 2.0
 
 
 def test_award_excludes_unofficial_and_selects_previous_month_tiebreak() -> None:

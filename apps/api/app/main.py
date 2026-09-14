@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.config import club_timezone, cors_origin_regex, cors_origins, max_photo_bytes
-from app.awards import AwardAttendance, AwardEvent, AwardMember, calculate_award_scores, rank_award_candidates
+from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
 from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
@@ -947,10 +947,11 @@ def previous_month_start(value: date) -> date:
 
 
 def build_award_ranking(year: int, month: int, session: Session) -> tuple[list[dict[str, object]], set[str]]:
-    period_start, period_end = month_bounds(year, month)
-    previous_start = previous_month_start(period_start)
-    previous_end = period_start - timedelta(days=1)
-    lookback_start = period_start
+    award_month, _ = month_bounds(year, month)
+    period_start, period_end = award_period_bounds(year, month)
+    previous_award_month = previous_month_start(award_month)
+    previous_start, previous_end = award_period_bounds(previous_award_month.year, previous_award_month.month)
+    lookback_start = award_month
     for _ in range(3):
         lookback_start = previous_month_start(lookback_start)
 
@@ -1024,10 +1025,13 @@ def build_award_ranking(year: int, month: int, session: Session) -> tuple[list[d
 def attendance_award_ranking(year: int, month: int, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> dict[str, object]:
     ranking, _ = build_award_ranking(year, month, session)
     award_month, _ = month_bounds(year, month)
+    period_start, period_end = award_period_bounds(year, month)
     winners = list(session.scalars(select(AttendanceAward).where(AttendanceAward.award_month == award_month)))
     return {
         "year": year,
         "month": month,
+        "period_start": period_start.isoformat(),
+        "period_end": period_end.isoformat(),
         "candidates": ranking,
         "winners": [{"member_id": item.member_id, "score": float(item.calculated_score), "award_type": item.award_type.value, "decision_reason": item.decision_reason} for item in winners],
     }
@@ -1043,7 +1047,7 @@ def decide_attendance_award(year: int, month: int, payload: AwardDecision, actor
     award_month, _ = month_bounds(year, month)
     session.query(AttendanceAward).filter_by(award_month=award_month).delete()
     award_type = AwardType.CO_WINNER if len(winner_ids) > 1 else AwardType.SINGLE
-    policy = json.dumps({"present_score": 1.0, "lesson_bonus": 0.5, "cooldown_months": 3, "tie_breaker": "previous_month_score"}, ensure_ascii=False)
+    policy = json.dumps({"period": "previous_month_21_to_current_month_20", "present_score": 1.0, "lesson_bonus": 0.5, "cooldown_months": 3, "tie_breaker": "previous_award_period_score"}, ensure_ascii=False)
     for member_id in winner_ids:
         candidate = eligible[member_id]
         session.add(AttendanceAward(
