@@ -202,16 +202,16 @@ export default function RecognitionReviewPage() {
     finally { setSavingSelection(false); }
   }
 
-  async function stageAttendance() {
+  async function confirmPhotoAttendance() {
     if (!recognition) return;
     setStaging(true); setMessage("");
     try {
       await apiFetch<Recognition>(`/recognitions/${recognition.id}/selection`, {
         method: "PUT", body: JSON.stringify({ member_ids: selectedMemberIds }),
       });
-      await apiFetch(`/recognitions/${recognition.id}/stage-attendance`, { method: "POST" });
-      router.push(`/events/${id}/attendance`);
-    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "출석 후보를 전달하지 못했습니다."); }
+      await apiFetch(`/recognitions/${recognition.id}/confirm-attendance`, { method: "POST" });
+      router.replace(`/events/${id}`);
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "사진 출석을 확정하지 못했습니다."); }
     finally { setStaging(false); }
   }
 
@@ -274,7 +274,7 @@ export default function RecognitionReviewPage() {
       {addingMember && <div className="candidate-member-picker"><select aria-label="추가할 회원" defaultValue="" disabled={savingSelection} onChange={change => { if (change.target.value) updateSelection([...selectedMemberIds, change.target.value]); }}><option value="">회원 선택</option>{availableMembers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select><button type="button" onClick={() => setAddingMember(false)}>취소</button></div>}
     </section>
     {message && <p className="notice">{message}</p>}
-    <div className="recognition-confirm-bar"><button className="full-button" type="button" disabled={staging || savingSelection} onClick={stageAttendance}>{staging ? "전달 중…" : `출석 화면에서 ${selectedMemberIds.length}명 최종 확인`}</button></div>
+    <div className="recognition-confirm-bar"><button className="full-button" type="button" disabled={staging || savingSelection} onClick={confirmPhotoAttendance}>{staging ? "확정 중…" : `사진 출석 확정 (${selectedMemberIds.length}명)`}</button></div>
     <Link className="secondary-button" href={`/events/${id}`}>일정 상세로</Link>
   </main>;
 }

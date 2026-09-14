@@ -503,6 +503,80 @@ def test_admin_can_add_a_missed_face_to_recognition() -> None:
         session.close()
 
 
+def test_photo_review_can_directly_confirm_official_attendance() -> None:
+    client, session = make_client()
+    try:
+        admin = add_account(session, "관리자", "admin", SystemRole.ADMIN)
+        present_member = add_account(session, "참석 회원", "present", SystemRole.MEMBER)
+        absent_member = add_account(session, "불참 회원", "absent", SystemRole.MEMBER)
+        event = Event(
+            title="지난 훈련",
+            event_type=EventType.TRAINING,
+            start_at=datetime.now(timezone.utc) - timedelta(days=2),
+            end_at=datetime.now(timezone.utc) - timedelta(days=2) + timedelta(hours=2),
+            is_official_attendance=True,
+            created_by=admin.id,
+        )
+        session.add(event); session.flush()
+        photo = EventPhoto(event_id=event.id, storage_key="event/group.jpg", uploaded_by=admin.id)
+        model = FaceModelVersion(
+            algorithm="LBPH",
+            status=FaceModelStatus.READY,
+            artifact_filename="model.yml",
+            member_count=1,
+            training_face_count=3,
+            distance_threshold=75,
+            metrics_json="{}",
+            is_active=True,
+            created_by=admin.id,
+        )
+        session.add_all([photo, model]); session.flush()
+        recognition = EventPhotoRecognition(
+            event_photo_id=photo.id,
+            model_version_id=model.id,
+            status=FaceRecognitionStatus.READY,
+            image_width=120,
+            image_height=80,
+            created_by=admin.id,
+        )
+        session.add(recognition); session.flush()
+        candidate = FaceRecognitionCandidate(
+            recognition_id=recognition.id,
+            face_index=0,
+            x=10, y=10, width=30, height=30,
+            detection_confidence=0.99,
+            predicted_member_id=present_member.id,
+            distance=40,
+            review_status=FaceReviewStatus.CONFIRMED,
+            reviewed_member_id=present_member.id,
+            reviewed_by=admin.id,
+            reviewed_at=datetime.now(timezone.utc),
+        )
+        session.add(candidate); session.commit()
+
+        assert client.post(
+            f"/recognitions/{recognition.id}/confirm-attendance",
+            headers=headers(client, "present"),
+        ).status_code == 403
+        confirmed = client.post(
+            f"/recognitions/{recognition.id}/confirm-attendance",
+            headers=headers(client, "admin"),
+        )
+        assert confirmed.status_code == 200
+        assert confirmed.json()["present"] == 1
+        records = {
+            record.member_id: record
+            for record in session.scalars(select(AttendanceRecord).where(AttendanceRecord.event_id == event.id))
+        }
+        assert records[present_member.id].status.value == "PRESENT"
+        assert records[absent_member.id].status.value == "ABSENT"
+        assert all(record.confirmed_by == admin.id and record.confirmed_at is not None for record in records.values())
+        assert records[present_member.id].source == AttendanceSource.FACE_REVIEW
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
 def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> None:
     client, session = make_client()
     try:

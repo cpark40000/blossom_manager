@@ -1794,6 +1794,76 @@ def stage_recognized_attendance(
     return {"event_id": event.id, "staged": staged, "skipped_confirmed": skipped_confirmed}
 
 
+@app.post("/recognitions/{recognition_id}/confirm-attendance")
+def confirm_recognized_attendance(
+    recognition_id: str,
+    actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> dict[str, int | str]:
+    recognition = session.get(EventPhotoRecognition, recognition_id)
+    if recognition is None:
+        raise HTTPException(status_code=404, detail="recognition not found")
+    if recognition.status != FaceRecognitionStatus.READY:
+        raise HTTPException(status_code=409, detail="완료된 얼굴 인식 결과만 출석으로 확정할 수 있습니다.")
+    pending = session.query(FaceRecognitionCandidate).filter_by(
+        recognition_id=recognition.id, review_status=FaceReviewStatus.PENDING
+    ).count()
+    if pending:
+        raise HTTPException(status_code=409, detail=f"검토하지 않은 얼굴 후보가 {pending}명 있습니다.")
+    photo = session.get(EventPhoto, recognition.event_photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="photo not found")
+    event = session.get(Event, photo.event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    ensure_event_is_not_future(event)
+
+    supporting_recognition_by_member: dict[str, str] = {}
+    rows = session.execute(
+        select(
+            FaceRecognitionCandidate.reviewed_member_id,
+            FaceRecognitionCandidate.recognition_id,
+        )
+        .join(EventPhotoRecognition, EventPhotoRecognition.id == FaceRecognitionCandidate.recognition_id)
+        .join(EventPhoto, EventPhoto.id == EventPhotoRecognition.event_photo_id)
+        .join(Member, Member.id == FaceRecognitionCandidate.reviewed_member_id)
+        .where(
+            EventPhoto.event_id == event.id,
+            EventPhotoRecognition.status == FaceRecognitionStatus.READY,
+            FaceRecognitionCandidate.review_status == FaceReviewStatus.CONFIRMED,
+            FaceRecognitionCandidate.reviewed_member_id.is_not(None),
+            Member.status.in_((MemberStatus.ACTIVE, MemberStatus.RESTING)),
+        )
+        .order_by(EventPhotoRecognition.created_at, FaceRecognitionCandidate.face_index)
+    ).all()
+    for member_id, supporting_recognition_id in rows:
+        supporting_recognition_by_member.setdefault(member_id, supporting_recognition_id)
+
+    eligible_members = list(session.scalars(select(Member).where(
+        Member.status.in_((MemberStatus.ACTIVE, MemberStatus.RESTING))
+    )))
+    existing_records = {
+        record.member_id: record
+        for record in session.scalars(select(AttendanceRecord).where(AttendanceRecord.event_id == event.id))
+    }
+    confirmed_at = datetime.now(timezone.utc)
+    present_count = 0
+    for member in eligible_members:
+        record = existing_records.get(member.id)
+        if record is None:
+            record = AttendanceRecord(event_id=event.id, member_id=member.id)
+            session.add(record)
+        is_present = member.id in supporting_recognition_by_member
+        record.status = AttendanceStatus.PRESENT if is_present else AttendanceStatus.ABSENT
+        record.source = AttendanceSource.FACE_REVIEW
+        record.source_reference_id = supporting_recognition_by_member.get(member.id, recognition.id)
+        record.confirmed_by = actor.id
+        record.confirmed_at = confirmed_at
+        present_count += int(is_present)
+    session.commit()
+    return {"event_id": event.id, "confirmed": len(eligible_members), "present": present_count}
+
+
 @app.get("/statistics/attendance")
 def attendance_statistics(year: int, month: int, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[dict[str, object]]:
     month_bounds(year, month)
