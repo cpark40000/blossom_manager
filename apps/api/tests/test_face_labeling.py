@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
+import json
 import stat
 
 import cv2
@@ -8,9 +9,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app import main
+from app import face_labeling, main
 from app.database import Base
-from app.face_labeling import DetectedFace, FaceEmbeddingExample, TrainingFaceExample, predict_lbph_faces, resolve_source_photo, train_lbph_model, train_sface_centroid_model
+from app.face_labeling import DetectedFace, FaceEmbeddingExample, TrainingFaceExample, predict_lbph_faces, predict_sface_faces, resolve_source_photo, train_lbph_model, train_sface_model
 from app.main import app, get_session
 from app.models import Account, AttendanceRecord, AttendanceSource, Event, EventPhoto, EventPhotoRecognition, EventType, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, SystemRole
 from app.security import hash_password
@@ -142,7 +143,7 @@ def test_lbph_model_artifacts_can_predict_training_identity(tmp_path) -> None:
     assert prediction[1] == "member-a"
 
 
-def test_sface_centroid_model_calibrates_with_separated_embeddings(tmp_path) -> None:
+def test_sface_model_compares_classifiers_with_separated_embeddings(tmp_path) -> None:
     examples = []
     for index in range(4):
         first = np.asarray([1.0, 0.01 * index], dtype=np.float32)
@@ -153,13 +154,44 @@ def test_sface_centroid_model_calibrates_with_separated_embeddings(tmp_path) -> 
             FaceEmbeddingExample("member-a", f"a-{index}", first),
             FaceEmbeddingExample("member-b", f"b-{index}", second),
         ])
-    filename, metadata = train_sface_centroid_model(examples, tmp_path, "sface-model")
+    filename, metadata = train_sface_model(examples, tmp_path, "sface-model")
     assert filename.endswith(".sface.json")
     assert (tmp_path / filename).is_file()
     assert stat.S_IMODE((tmp_path / filename).stat().st_mode) == 0o600
     assert metadata["training_face_count"] == 8
     assert metadata["validation"]["top1_accuracy"] == 1.0
     assert metadata["validation"]["precision"] == 1.0
+    assert set(metadata["classifier_comparison"]) == {
+        "SFACE_CENTROID",
+        "SFACE_NEAREST_SAMPLE",
+        "SFACE_TOP3_SAMPLE_MEAN",
+    }
+
+
+def test_sface_predictor_uses_selected_sample_classifier(tmp_path, monkeypatch) -> None:
+    artifact = {
+        "algorithm": "SFACE_NEAREST_SAMPLE",
+        "centroids": {"member-a": [0.0, 1.0], "member-b": [1.0, 0.0]},
+        "samples": {"member-a": [[1.0, 0.0]], "member-b": [[0.0, 1.0]]},
+    }
+    artifact_path = tmp_path / "nearest.sface.json"
+    artifact_path.write_text(json.dumps(artifact), encoding="utf-8")
+    monkeypatch.setattr(face_labeling, "create_sface_recognizer", lambda *_: object())
+    monkeypatch.setattr(
+        face_labeling,
+        "sface_embedding",
+        lambda *_: np.asarray([1.0, 0.0], dtype=np.float32),
+    )
+
+    prediction = predict_sface_faces(
+        np.zeros((32, 32, 3), dtype=np.uint8),
+        [DetectedFace(0, 0, 32, 32, 0.99)],
+        tmp_path / "recognizer.onnx",
+        tmp_path,
+        artifact_path.name,
+        distance_threshold=1.0,
+    )[0]
+    assert prediction[1] == "member-a"
 
 
 def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> None:

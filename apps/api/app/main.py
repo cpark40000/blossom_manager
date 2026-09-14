@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.config import club_timezone, cors_origin_regex, cors_origins, face_dataset_path, face_detector_model_path, face_label_backup_path, face_labeling_enabled, face_model_artifact_path, face_recognizer_model_path, max_photo_bytes
-from app.face_labeling import DetectedFace, FaceEmbeddingExample, create_sface_recognizer, decode_image, detect_faces, detect_faces_in_image, image_dimensions, list_source_photos, match_detected_face, predict_lbph_faces, predict_sface_faces, resolve_source_photo, sface_embedding, train_sface_centroid_model
+from app.face_labeling import DetectedFace, FaceEmbeddingExample, create_sface_recognizer, decode_image, detect_faces, detect_faces_in_image, image_dimensions, list_source_photos, match_detected_face, predict_lbph_faces, predict_sface_faces, resolve_source_photo, sface_embedding, train_sface_model
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AttendanceSource, AttendanceStatus, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventPhotoRecognition, EventStatus, FaceAnnotation, FaceDatasetPhoto, FaceLabelStatus, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
@@ -1392,7 +1392,7 @@ def train_face_model(
     session.add(model)
     session.flush()
     try:
-        artifact_filename, metrics = train_sface_centroid_model(
+        artifact_filename, metrics = train_sface_model(
             examples, face_model_artifact_path(), model.id
         )
     except (FileNotFoundError, ValueError, cv2.error) as error:
@@ -1400,6 +1400,7 @@ def train_face_model(
         raise HTTPException(status_code=409, detail=str(error)) from error
     session.query(FaceModelVersion).update({FaceModelVersion.is_active: False}, synchronize_session=False)
     model.artifact_filename = artifact_filename
+    model.algorithm = str(metrics["algorithm"])
     model.status = FaceModelStatus.READY
     model.member_count = len(metrics["member_face_counts"])
     model.training_face_count = int(metrics["training_face_count"])
@@ -1464,7 +1465,7 @@ def recognize_event_photo(
         image = decode_image(photo_storage().read(photo.storage_key))
         recognition.image_height, recognition.image_width = image.shape[:2]
         faces = detect_faces_in_image(image, face_detector_model_path())
-        if model.algorithm == "SFACE_CENTROID":
+        if model.algorithm.startswith("SFACE_"):
             predictions = predict_sface_faces(
                 image,
                 faces,

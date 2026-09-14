@@ -28,6 +28,14 @@ type DatasetPhoto = {
   annotations: Annotation[];
 };
 type FaceModel = { id: string; algorithm: string; member_count: number; training_face_count: number; distance_threshold: number; metrics_json: string; is_active: boolean };
+type ModelValidation = {
+  validation_samples: number;
+  top1_accuracy: number | null;
+  precision: number | null;
+  recall: number | null;
+  per_member_top1_accuracy?: Record<string, number>;
+  confusions?: { actual_member_id: string; predicted_member_id: string; count: number }[];
+};
 
 export default function FaceLabelingPage() {
   const router = useRouter();
@@ -119,9 +127,26 @@ export default function FaceLabelingPage() {
   }, [currentPhoto, members, quickMemberIds, selectedFace]);
   const modelQuality = useMemo(() => {
     if (!model) return null;
-    try { return JSON.parse(model.metrics_json).validation as { validation_samples: number; top1_accuracy: number | null; precision: number | null; recall: number | null }; }
+    try { return JSON.parse(model.metrics_json).validation as ModelValidation; }
     catch { return null; }
   }, [model]);
+  const modelAlgorithmLabel = model ? ({
+    SFACE_CENTROID: "회원별 평균 얼굴",
+    SFACE_NEAREST_SAMPLE: "가장 가까운 개별 얼굴",
+    SFACE_TOP3_SAMPLE_MEAN: "가까운 3개 얼굴 평균",
+  }[model.algorithm] ?? model.algorithm) : "";
+  const modelDiagnostics = useMemo(() => {
+    if (!modelQuality) return null;
+    const names = Object.fromEntries(members.map(member => [member.id, member.name]));
+    const weakest = Object.entries(modelQuality.per_member_top1_accuracy ?? {})
+      .sort((left, right) => left[1] - right[1] || (names[left[0]] ?? left[0]).localeCompare(names[right[0]] ?? right[0], "ko"))
+      .slice(0, 5)
+      .map(([memberId, accuracy]) => `${names[memberId] ?? memberId} ${Math.round(accuracy * 100)}%`);
+    const confusions = (modelQuality.confusions ?? []).slice(0, 5).map(item =>
+      `${names[item.actual_member_id] ?? item.actual_member_id} → ${names[item.predicted_member_id] ?? item.predicted_member_id} ${item.count}회`
+    );
+    return { weakest, confusions };
+  }, [members, modelQuality]);
   const modelQualityIsGood = Boolean(
     modelQuality?.validation_samples
     && (modelQuality.precision ?? 0) >= 0.95
@@ -278,9 +303,10 @@ export default function FaceLabelingPage() {
       <strong>사진 {photos.length}장 · 처리 {progress.labeled}/{progress.total}개 · 남음 {progress.total - progress.labeled}개</strong>
       <p>빨간 얼굴 상자를 누른 뒤 회원 이름을 선택하세요. 외부인이나 식별하기 어려운 얼굴은 미확인 또는 제외로 표시합니다.</p>
       <button className="button" type="button" disabled={busy} onClick={preparePhotos}>{busy ? "얼굴 찾는 중…" : photos.length ? "새 사진 확인" : "41장 사진 준비"}</button>
-      <div className="face-model-status"><span>{model ? `활성 모델: ${model.member_count}명 · 얼굴 ${model.training_face_count}개` : `이름 라벨 ${progress.named}개 · 학습 가능 ${trainingReadyCount}명`}</span><button className="small-button" type="button" disabled={training || trainingReadyCount < 2} onClick={trainModel}>{training ? "학습 중…" : model ? "다시 학습" : progress.labeled < progress.total ? "중간 모델 학습" : "최종 모델 학습"}</button></div>
+      <div className="face-model-status"><span>{model ? `활성 모델: ${modelAlgorithmLabel} · ${model.member_count}명 · 얼굴 ${model.training_face_count}개` : `이름 라벨 ${progress.named}개 · 학습 가능 ${trainingReadyCount}명`}</span><button className="small-button" type="button" disabled={training || trainingReadyCount < 2} onClick={trainModel}>{training ? "학습 중…" : model ? "다시 학습" : progress.labeled < progress.total ? "중간 모델 학습" : "최종 모델 학습"}</button></div>
       {!model && progress.labeled < progress.total && <p className="training-hint">미지정 얼굴이 남아 있습니다. 중간 모델은 시험할 수 있지만 최종 사용 전에는 모든 얼굴을 처리하고 다시 학습해주세요.</p>}
       {modelQuality && <p className={`model-quality${modelQualityIsGood ? "" : " warning"}`}>{modelQuality.validation_samples ? `분리 검증 ${modelQuality.validation_samples}건 · 1순위 정확도 ${Math.round((modelQuality.top1_accuracy ?? 0) * 100)}% · 추천 정밀도 ${Math.round((modelQuality.precision ?? 0) * 100)}% · 재현율 ${Math.round((modelQuality.recall ?? 0) * 100)}%${modelQualityIsGood ? " · 사용 권장" : " · 라벨 재점검 권장"}` : "검증 가능 표본이 부족해 보수적인 추천 기준을 적용했습니다. 회원별 얼굴을 4개 이상 확보해주세요."}</p>}
+      {modelDiagnostics && (modelDiagnostics.weakest.length > 0 || modelDiagnostics.confusions.length > 0) && <details className="model-diagnostics"><summary>회원별 인식 점검</summary>{modelDiagnostics.weakest.length > 0 && <p><b>낮은 정확도</b> · {modelDiagnostics.weakest.join(", ")}</p>}{modelDiagnostics.confusions.length > 0 && <p><b>주요 혼동</b> · {modelDiagnostics.confusions.join(", ")}</p>}</details>}
       <details className="label-coverage"><summary>회원별 표본 · 학습 가능 {trainingReadyCount}명 · 검증 가능 {validationReadyCount}명</summary><div>{coverage.map(({ member, count }) => <span className={count >= 4 ? "validated" : count >= 3 ? "ready" : ""} key={member.id}>{member.name} {count}개</span>)}</div></details>
       <button className="label-backup-button" type="button" onClick={downloadBackup}>라벨 백업 내려받기</button>
     </section>
