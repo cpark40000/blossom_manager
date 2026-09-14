@@ -65,6 +65,11 @@ export default function FaceLabelingPage() {
 
   useEffect(() => { load(); }, []);
   const currentPhoto = photos[photoIndex];
+  const currentPhotoDone = Boolean(currentPhoto?.detection_completed_at)
+    && Boolean(currentPhoto?.annotations.every(face => face.label_status !== "UNLABELED"));
+  const incompletePhotoCount = photos.filter(photo =>
+    !photo.detection_completed_at || photo.annotations.some(face => face.label_status === "UNLABELED")
+  ).length;
   useEffect(() => {
     let objectUrl = "";
     if (!currentPhoto) { setImageUrl(""); return; }
@@ -125,6 +130,17 @@ export default function FaceLabelingPage() {
   function move(offset: number) {
     setPhotoIndex(current => Math.min(Math.max(0, current + offset), photos.length - 1));
     setSelectedFaceId(null); setMessage("");
+  }
+
+  function moveToNextIncomplete() {
+    if (!photos.length) return;
+    for (let offset = 1; offset <= photos.length; offset += 1) {
+      const candidateIndex = (photoIndex + offset) % photos.length;
+      const candidate = photos[candidateIndex];
+      if (!candidate.detection_completed_at || candidate.annotations.some(face => face.label_status === "UNLABELED")) {
+        setPhotoIndex(candidateIndex); setSelectedFaceId(null); setMessage(""); return;
+      }
+    }
   }
 
   async function trainModel() {
@@ -211,7 +227,8 @@ export default function FaceLabelingPage() {
     </section>
     {message && <p className="notice">{message}</p>}
     {currentPhoto && <>
-      <div className="labeling-navigation"><button type="button" disabled={photoIndex === 0} onClick={() => move(-1)}>이전</button><b>{photoIndex + 1} / {photos.length}</b><button type="button" disabled={photoIndex === photos.length - 1} onClick={() => move(1)}>다음</button></div>
+      <div className="labeling-navigation"><button type="button" disabled={photoIndex === 0} onClick={() => move(-1)}>이전</button><b>{photoIndex + 1} / {photos.length}{currentPhotoDone ? " · 완료" : ""}</b><button type="button" disabled={photoIndex === photos.length - 1} onClick={() => move(1)}>다음</button></div>
+      {incompletePhotoCount > 0 && <button className="next-incomplete-button" type="button" onClick={moveToNextIncomplete}>다음 미완료 사진 · {incompletePhotoCount}장 남음</button>}
       <div className="labeling-photo-tools"><p className="labeling-filename">{currentPhoto.source_filename}</p><button className={drawingMode ? "active" : ""} type="button" onClick={() => { setDrawingMode(current => !current); setDraftBox(null); }}>{drawingMode ? "추가 취소" : "누락 얼굴 추가"}</button></div>
       {currentPhoto.detection_error && <p className="error">{currentPhoto.detection_error}</p>}
       <div className="labeling-image-wrap" style={{ aspectRatio: `${currentPhoto.width}/${currentPhoto.height}` }}>

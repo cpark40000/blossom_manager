@@ -172,6 +172,7 @@ nav .active{color:#e11d48;font-weight:700}
 .labeling-navigation button{border:0;border-radius:8px;background:#e2e8f0;padding:8px 12px;font-weight:700}
 .labeling-navigation button:last-child{justify-self:end}
 .labeling-navigation button:disabled{opacity:.45}
+.next-incomplete-button{display:block;margin:-2px auto 8px;border:0;background:transparent;color:#be123c;font-size:11px;font-weight:700;text-decoration:underline;cursor:pointer}
 .labeling-filename{overflow:hidden;margin:0 0 8px;color:#64748b;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
 .labeling-photo-tools{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .labeling-photo-tools .labeling-filename{flex:1;min-width:0}
