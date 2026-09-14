@@ -42,7 +42,16 @@ export default function CalendarPage() {
   }, [month, year]);
 
   return <main>
-    <header className="page-heading"><div><p>{year}년 {month + 1}월</p><h1>블라썸 캘린더</h1></div></header>
+    <header className="page-heading"><div><p>{year}년 {month + 1}월</p><h1>블라썸 캘린더</h1></div><input
+      className="month-input"
+      type="month"
+      aria-label="이동할 연도와 월 선택"
+      value={`${year}-${String(month + 1).padStart(2, "0")}`}
+      onChange={event => {
+        const [selectedYear, selectedMonth] = event.target.value.split("-").map(Number);
+        if (selectedYear && selectedMonth) setCursor(new Date(selectedYear, selectedMonth - 1, 1));
+      }}
+    /></header>
     <div className="month-controls"><button onClick={() => setCursor(new Date(year, month - 1, 1))}>이전</button><button onClick={() => setCursor(new Date(year, month + 1, 1))}>다음</button></div>
     {error && <p className="error">{error}</p>}
     <div className="calendar-weekdays">{weekdays.map(day => <span key={day}>{day}</span>)}</div>
