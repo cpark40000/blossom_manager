@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ApiError, apiFetch, apiFetchBlob, Event, Member } from "../../../../lib/api";
+import { ApiError, apiFetch, apiFetchBlob, Event, formatEventDate, Member } from "../../../../lib/api";
 
 type ReviewStatus = "PENDING" | "CONFIRMED" | "REJECTED";
 type Candidate = {
@@ -111,8 +111,8 @@ export default function RecognitionReviewPage() {
   if (!event || !recognition) return <main><p>{message || "얼굴 후보를 불러오는 중…"}</p><Link href={`/events/${id}`}>일정 상세로</Link></main>;
   const imageWidth = recognition.image_width || 1;
   const imageHeight = recognition.image_height || 1;
-  return <main><header><p>AI 후보 · 관리자 검토 필수</p><h1>참석 후보 검토</h1></header>
-    <section className="card"><strong>{event.title}</strong><p>참석 후보 {selectedMemberIds.length}명{excludedFaceCount > 0 ? ` · 후보에서 제외된 얼굴 ${excludedFaceCount}명` : ""}</p><p>잘못 포함된 사람은 ×로 제외하고, 빠진 사람은 + 회원 추가로 선택해주세요. 이 화면의 선택은 공식 출석이 아니며 수동 출석 화면에서 다시 확정합니다.</p></section>
+  return <main><header><h1>참석 후보 검토</h1></header>
+    <section className="card"><strong>{formatEventDate(event.start_at)} · {event.title}</strong><p>참석 후보 {selectedMemberIds.length}명{excludedFaceCount > 0 ? ` · 후보에서 제외된 얼굴 ${excludedFaceCount}명` : ""}</p><p>참석 인원을 확인하고 확정 해주세요.</p></section>
     <div className="recognition-image-wrap" style={{ aspectRatio: `${imageWidth}/${imageHeight}` }}>
       {imageUrl && <img src={imageUrl} alt="출석 후보 검토 사진" />}
     </div>
