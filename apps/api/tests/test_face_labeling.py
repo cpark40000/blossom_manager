@@ -186,6 +186,7 @@ def test_sface_model_compares_classifiers_with_separated_embeddings(tmp_path) ->
     assert metadata["training_face_count"] == 8
     assert metadata["validation"]["top1_accuracy"] == 1.0
     assert metadata["validation"]["precision"] == 1.0
+    assert "recommended_margin" in metadata["validation"]
     assert set(metadata["classifier_comparison"]) == {
         "SFACE_CENTROID",
         "SFACE_NEAREST_SAMPLE",
@@ -217,6 +218,36 @@ def test_sface_predictor_uses_selected_sample_classifier(tmp_path, monkeypatch) 
         distance_threshold=1.0,
     )[0]
     assert prediction[1] == "member-a"
+
+
+def test_sface_predictor_rejects_ambiguous_top_two_match(tmp_path, monkeypatch) -> None:
+    artifact = {
+        "algorithm": "SFACE_CENTROID",
+        "validation": {"recommended_margin": 0.1},
+        "centroids": {
+            "member-a": [1.0, 0.0],
+            "member-b": [0.995, 0.0998749],
+        },
+        "samples": {},
+    }
+    artifact_path = tmp_path / "ambiguous.sface.json"
+    artifact_path.write_text(json.dumps(artifact), encoding="utf-8")
+    monkeypatch.setattr(face_labeling, "create_sface_recognizer", lambda *_: object())
+    monkeypatch.setattr(
+        face_labeling,
+        "sface_embedding",
+        lambda *_: np.asarray([1.0, 0.0], dtype=np.float32),
+    )
+
+    prediction = predict_sface_faces(
+        np.zeros((32, 32, 3), dtype=np.uint8),
+        [DetectedFace(0, 0, 32, 32, 0.99)],
+        tmp_path / "recognizer.onnx",
+        tmp_path,
+        artifact_path.name,
+        distance_threshold=1.0,
+    )[0]
+    assert prediction[1] is None
 
 
 def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> None:

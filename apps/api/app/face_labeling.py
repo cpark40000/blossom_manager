@@ -197,12 +197,20 @@ def _embedding_centroids(examples: list[FaceEmbeddingExample]) -> dict[str, np.n
     return centroids
 
 
-def _predict_centroid(embedding: np.ndarray, centroids: dict[str, np.ndarray]) -> tuple[str, float]:
-    member_id, similarity = max(
-        ((member_id, float(np.dot(embedding, centroid))) for member_id, centroid in centroids.items()),
-        key=lambda item: item[1],
-    )
-    return member_id, 1.0 - similarity
+def _rank_prediction(scores: dict[str, float]) -> tuple[str, float, float]:
+    ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    member_id, similarity = ranked[0]
+    second_similarity = ranked[1][1] if len(ranked) > 1 else -1.0
+    return member_id, 1.0 - similarity, similarity - second_similarity
+
+
+def _predict_centroid(
+    embedding: np.ndarray, centroids: dict[str, np.ndarray]
+) -> tuple[str, float, float]:
+    return _rank_prediction({
+        member_id: float(np.dot(embedding, centroid))
+        for member_id, centroid in centroids.items()
+    })
 
 
 def _embedding_samples(examples: list[FaceEmbeddingExample]) -> dict[str, list[np.ndarray]]:
@@ -214,7 +222,7 @@ def _embedding_samples(examples: list[FaceEmbeddingExample]) -> dict[str, list[n
 
 def _predict_sample_mean(
     embedding: np.ndarray, samples: dict[str, list[np.ndarray]], top_k: int
-) -> tuple[str, float]:
+) -> tuple[str, float, float]:
     scores = {}
     for member_id, member_samples in samples.items():
         similarities = sorted(
@@ -222,54 +230,56 @@ def _predict_sample_mean(
             reverse=True,
         )
         scores[member_id] = float(np.mean(similarities[:top_k]))
-    member_id, similarity = max(scores.items(), key=lambda item: item[1])
-    return member_id, 1.0 - similarity
+    return _rank_prediction(scores)
 
 
 def _summarize_sface_results(
-    results: list[tuple[str, str, float]], validation_members: list[str], evaluation: str
+    results: list[tuple[str, str, float, float]], validation_members: list[str], evaluation: str
 ) -> dict[str, object]:
     best = None
-    for threshold in sorted({distance for _, _, distance in results}):
-        true_positive = sum(
-            actual == predicted and distance <= threshold
-            for actual, predicted, distance in results
-        )
-        false_positive = sum(
-            actual != predicted and distance <= threshold
-            for actual, predicted, distance in results
-        )
-        precision = true_positive / (true_positive + false_positive) if true_positive + false_positive else 1.0
-        recall = true_positive / len(results)
-        beta_squared = 0.25
-        score = (
-            (1 + beta_squared) * precision * recall / (beta_squared * precision + recall)
-            if precision + recall else 0.0
-        )
-        candidate = (score, precision, recall, -threshold)
-        if best is None or candidate > best[0]:
-            best = (candidate, threshold, precision, recall)
+    distance_thresholds = sorted({distance for _, _, distance, _ in results})
+    margin_thresholds = sorted({0.0, *(margin for _, _, _, margin in results)})
+    for threshold in distance_thresholds:
+        for margin_threshold in margin_thresholds:
+            accepted = [
+                (actual, predicted)
+                for actual, predicted, distance, margin in results
+                if distance <= threshold and margin >= margin_threshold
+            ]
+            true_positive = sum(actual == predicted for actual, predicted in accepted)
+            false_positive = sum(actual != predicted for actual, predicted in accepted)
+            precision = true_positive / (true_positive + false_positive) if accepted else 1.0
+            recall = true_positive / len(results)
+            beta_squared = 0.25
+            score = (
+                (1 + beta_squared) * precision * recall / (beta_squared * precision + recall)
+                if precision + recall else 0.0
+            )
+            candidate = (score, precision, recall, margin_threshold, -threshold)
+            if best is None or candidate > best[0]:
+                best = (candidate, threshold, margin_threshold, precision, recall)
     assert best is not None
-    _, threshold, precision, recall = best
+    _, threshold, margin_threshold, precision, recall = best
     per_member_accuracy = {}
     for member_id in validation_members:
         member_results = [
             actual == predicted
-            for actual, predicted, _ in results
+            for actual, predicted, _, _ in results
             if actual == member_id
         ]
         per_member_accuracy[member_id] = sum(member_results) / len(member_results)
     confusion_counts: dict[tuple[str, str], int] = {}
-    for actual, predicted, _ in results:
+    for actual, predicted, _, _ in results:
         if actual != predicted:
             key = (actual, predicted)
             confusion_counts[key] = confusion_counts.get(key, 0) + 1
     return {
         "validation_samples": len(results),
-        "top1_accuracy": sum(actual == predicted for actual, predicted, _ in results) / len(results),
+        "top1_accuracy": sum(actual == predicted for actual, predicted, _, _ in results) / len(results),
         "precision": precision,
         "recall": recall,
         "recommended_threshold": round(float(threshold), 6),
+        "recommended_margin": round(float(margin_threshold), 6),
         "evaluation": evaluation,
         "per_member_top1_accuracy": per_member_accuracy,
         "confusions": [
@@ -299,10 +309,11 @@ def _calibrate_sface(
             "precision": None,
             "recall": None,
             "recommended_threshold": 0.32,
+            "recommended_margin": 0.04,
             "note": "회원별 4개 이상 라벨이 2명 이상 필요해 보수적 기본 임계값을 사용했습니다.",
         }
     fold_count = min(5, max(len(by_member[member_id]) for member_id in validation_members))
-    results: list[tuple[str, str, float]] = []
+    results: list[tuple[str, str, float, float]] = []
     for fold in range(fold_count):
         holdouts: list[FaceEmbeddingExample] = []
         training: list[FaceEmbeddingExample] = []
@@ -318,12 +329,12 @@ def _calibrate_sface(
         samples = _embedding_samples(training)
         for holdout in holdouts:
             if algorithm == "SFACE_NEAREST_SAMPLE":
-                predicted_member_id, distance = _predict_sample_mean(holdout.embedding, samples, 1)
+                predicted_member_id, distance, margin = _predict_sample_mean(holdout.embedding, samples, 1)
             elif algorithm == "SFACE_TOP3_SAMPLE_MEAN":
-                predicted_member_id, distance = _predict_sample_mean(holdout.embedding, samples, 3)
+                predicted_member_id, distance, margin = _predict_sample_mean(holdout.embedding, samples, 3)
             else:
-                predicted_member_id, distance = _predict_centroid(holdout.embedding, centroids)
-            results.append((holdout.member_id, predicted_member_id, distance))
+                predicted_member_id, distance, margin = _predict_centroid(holdout.embedding, centroids)
+            results.append((holdout.member_id, predicted_member_id, distance, margin))
     descriptions = {
         "SFACE_CENTROID": "cosine centroid",
         "SFACE_NEAREST_SAMPLE": "cosine nearest sample",
@@ -332,7 +343,7 @@ def _calibrate_sface(
     return _summarize_sface_results(
         results,
         validation_members,
-        f"repeated per-member holdout, {descriptions[algorithm]}, F0.5 threshold",
+        f"repeated per-member holdout, {descriptions[algorithm]}, F0.5 distance and margin thresholds",
     )
 
 
@@ -416,6 +427,7 @@ def predict_sface_faces(
         raise FileNotFoundError("face recognition model artifact is missing")
     artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
     algorithm = artifact.get("algorithm", "SFACE_CENTROID")
+    margin_threshold = float(artifact.get("validation", {}).get("recommended_margin", 0.0))
     centroids = {
         member_id: np.asarray(values, dtype=np.float32)
         for member_id, values in artifact["centroids"].items()
@@ -429,12 +441,13 @@ def predict_sface_faces(
     for face in faces:
         embedding = sface_embedding(image, face, recognizer_model_path, recognizer)
         if algorithm == "SFACE_NEAREST_SAMPLE" and samples:
-            member_id, distance = _predict_sample_mean(embedding, samples, 1)
+            member_id, distance, margin = _predict_sample_mean(embedding, samples, 1)
         elif algorithm == "SFACE_TOP3_SAMPLE_MEAN" and samples:
-            member_id, distance = _predict_sample_mean(embedding, samples, 3)
+            member_id, distance, margin = _predict_sample_mean(embedding, samples, 3)
         else:
-            member_id, distance = _predict_centroid(embedding, centroids)
-        predictions.append((face, member_id if distance <= distance_threshold else None, distance))
+            member_id, distance, margin = _predict_centroid(embedding, centroids)
+        is_confident = distance <= distance_threshold and margin >= margin_threshold
+        predictions.append((face, member_id if is_confident else None, distance))
     return predictions
 
 

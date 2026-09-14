@@ -86,6 +86,7 @@ def main() -> None:
                     "precision",
                     "recall",
                     "recommended_threshold",
+                    "recommended_margin",
                 )
             }
             for algorithm, result in metrics["classifier_comparison"].items()
