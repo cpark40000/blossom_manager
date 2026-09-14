@@ -262,7 +262,7 @@ export default function MembersPage() {
         </div>;
       })}
     </details>}
-    {role === "ADMIN" && <details className="management-panel face-labeling-entry"><summary><span><b>얼굴 라벨링</b><small>관리자 전용 개발 도구</small></span></summary><div className="face-labeling-content"><p className="muted">단체 사진의 얼굴과 회원 이름을 연결하고 인식 모델을 관리합니다.</p><Link className="button" href="/face-labeling">얼굴 라벨링 열기</Link></div></details>}
+    {role === "ADMIN" && <details className="management-panel face-labeling-entry"><summary><span><b>얼굴 인식 추가 라벨링</b><small>관리자 전용 개발 도구</small></span></summary><div className="face-labeling-content"><p className="muted">단체 사진의 얼굴과 회원 이름을 연결하고 인식 모델을 관리합니다.</p><Link className="button" href="/face-labeling">얼굴 라벨링 열기</Link></div></details>}
     </section>
     <section className="members-directory"><div className="members-list-heading"><div><h2>회원</h2><span>{currentMembers.length}명</span></div>{canManage && <small>권한과 휴식 상태는 선택 즉시 저장됩니다</small>}</div>
       <div className="member-tools"><label className="member-search"><span className="sr-only">회원 검색</span><input type="search" placeholder="이름 또는 닉네임 검색" value={memberQuery} onChange={event => setMemberQuery(event.target.value)} /></label>
