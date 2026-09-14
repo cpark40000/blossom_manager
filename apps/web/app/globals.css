@@ -185,6 +185,75 @@ nav .active{color:#e11d48;font-weight:700}
 .award-history-list article small{color:#64748b}
 .award-history-list article p{grid-row:1/3;grid-column:2;margin:0;align-self:center;color:#be123c;font-weight:700;text-align:right}
 .award-history-list article span{grid-column:1/3;color:#64748b;font-size:11px}
+.statistics-page{padding:18px 16px calc(88px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#fff 0,#f8fafc 280px)}
+.statistics-heading{align-items:center;gap:10px;margin-bottom:14px}
+.statistics-heading>div{min-width:0}
+.statistics-heading h1{margin:0;font-size:27px;line-height:1.1;letter-spacing:-.045em}
+.statistics-heading span{display:block;margin-top:5px;color:#64748b;font-size:10px}
+.statistics-page .statistics-heading .month-input{flex:none;width:128px;height:42px;border-color:#fecdd3;background:#fff7f8;color:#881337;padding:8px 9px;font-size:13px;font-weight:700}
+.statistics-page .statistics-heading .month-input:focus-visible{outline:2px solid #e11d48;outline-offset:2px}
+.statistics-page>.muted:first-of-type{margin:0 0 8px;font-size:11px}
+.statistics-page>.notice{margin:0 0 10px;padding:10px 12px;font-size:12px}
+.statistics-page .statistics-categories{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0 0 20px}
+.statistics-page .statistics-categories button{position:relative;min-height:48px;border-color:#e2e8f0;border-radius:11px;background:#fff;color:#475569;padding:8px;font-size:13px;box-shadow:0 2px 8px #0f172a08}
+.statistics-page .statistics-categories button:last-child{grid-column:1/-1;min-height:44px}
+.statistics-page .statistics-categories button.active{border-color:#e11d48;background:linear-gradient(135deg,#e11d48,#f43f5e);color:#fff;box-shadow:0 6px 14px #e11d4826}
+.statistics-page .statistics-categories button.active::after{position:absolute;right:8px;bottom:6px;width:5px;height:5px;border-radius:50%;background:#fff;content:""}
+.statistics-page .statistics-categories button:focus-visible{outline:2px solid #e11d48;outline-offset:2px}
+.statistics-panel{min-width:0}
+.statistics-section-heading,.statistics-page .history-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.statistics-section-heading>div,.statistics-page .history-heading>div{display:grid;gap:3px}
+.statistics-section-heading h2,.statistics-page .history-heading h2{margin:0;font-size:20px;letter-spacing:-.035em}
+.statistics-section-heading span,.statistics-page .history-heading>div>span{color:#64748b;font-size:10px}
+.statistics-period{display:inline-flex;align-items:center;margin:0 0 10px;border-radius:999px;background:#f1f5f9;color:#475569;padding:6px 9px;font-size:10px;font-weight:700}
+.statistics-page .stats-list{gap:7px}
+.statistics-page .attendance-stats>div{grid-template-columns:minmax(0,1fr) auto;gap:10px;border:1px solid #eef2f7;border-radius:11px;padding:10px 11px;box-shadow:0 2px 8px #0f172a08}
+.attendance-stat-name{display:grid;gap:3px;min-width:0}
+.attendance-stat-name b{overflow-wrap:anywhere;font-size:13px}
+.attendance-stat-name span{color:#64748b;font-size:10px}
+.attendance-stat-rate{display:grid;grid-template-columns:auto 62px;align-items:center;gap:7px}
+.statistics-page .attendance-stat-rate strong{min-width:36px;color:#be123c;font-size:15px;text-align:right}
+.attendance-rate-track{display:block;overflow:hidden;width:62px;height:6px;border-radius:999px;background:#e2e8f0}
+.attendance-rate-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#fb7185,#e11d48)}
+.statistics-page .history-heading select{height:38px;border-color:#e2e8f0;border-radius:9px;padding:7px 9px;font-size:11px;font-weight:700}
+.statistics-page .award-history-list{position:relative;gap:7px;margin-top:0;padding-left:12px}
+.statistics-page .award-history-list::before{position:absolute;top:9px;bottom:9px;left:3px;width:2px;border-radius:2px;background:#fecdd3;content:""}
+.statistics-page .award-history-list article{position:relative;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;border:1px solid #eef2f7;border-radius:11px;padding:11px 12px;box-shadow:0 2px 8px #0f172a08}
+.statistics-page .award-history-list article::before{position:absolute;top:17px;left:-13px;width:8px;height:8px;border:2px solid #fff;border-radius:50%;background:#e11d48;box-shadow:0 0 0 1px #fda4af;content:""}
+.statistics-page .award-history-list article div{gap:2px}
+.statistics-page .award-history-list article b{font-size:12px}
+.statistics-page .award-history-list article small{font-size:9px}
+.statistics-page .award-history-list article p{grid-row:1/3;grid-column:2;overflow-wrap:anywhere;font-size:12px}
+.statistics-page .award-history-list article span{grid-column:1/3;color:#be123c;font-size:9px;font-weight:700}
+.statistics-page .duty-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.statistics-page .duty-stats .duty-stat{min-height:38px;border:1px solid #eef2f7;border-radius:9px;background:#fff;padding:8px;box-shadow:0 2px 7px #0f172a08}
+.statistics-page .duty-stats .duty-stat b{overflow:visible;font-size:11px;line-height:1.25;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
+.statistics-page .duty-stats .duty-stat span{border-radius:999px;background:#fff1f2;color:#be123c;padding:3px 5px;font-size:9px;font-weight:800}
+.statistics-page .helper-title{display:flex;align-items:center;gap:5px;margin:19px 0 9px;font-size:15px}
+.statistics-page .helper-title::after{flex:1;height:1px;margin-left:3px;background:#e2e8f0;content:""}
+.statistics-page .helper-title span{font-size:12px}
+.statistics-page .duty-statistics>.muted{margin:0;border-radius:10px;background:#f1f5f9;padding:12px;text-align:center;font-size:11px}
+.statistics-page .award-period{display:flex;align-items:center;gap:7px;margin:0 0 10px;border-radius:10px;background:#fff1f2;color:#9f1239;padding:8px 10px;font-size:11px}
+.statistics-page .award-period span{border-radius:999px;background:#e11d48;color:#fff;padding:3px 6px;font-size:9px}
+.statistics-page .candidate-list{gap:7px}
+.statistics-page .candidate-list label{border:1px solid #eef2f7;box-shadow:0 2px 8px #0f172a08;cursor:pointer}
+.statistics-page .candidate-list label:has(input:checked){border-color:#fb7185;background:#fff1f2;box-shadow:0 0 0 1px #fecdd3}
+.statistics-page .candidate-list input{width:17px;height:17px;margin:0;accent-color:#e11d48}
+.statistics-page .candidate-list label.top-candidate{grid-column:1/-1;grid-template-columns:18px minmax(0,1fr);gap:4px 8px;border-color:#fecdd3;border-radius:12px;background:linear-gradient(135deg,#fff1f2,#fff);padding:11px 12px}
+.statistics-page .candidate-list label.top-candidate b{font-size:13px}
+.statistics-page .candidate-list label.top-candidate span,.statistics-page .candidate-list label.top-candidate small{grid-column:2;font-size:10px}
+.statistics-page .candidate-list label.compact{gap:4px 6px;border-radius:9px;padding:8px}
+.statistics-page .candidate-list label.compact span,.statistics-page .candidate-list label.compact small{font-size:9px;line-height:1.3}
+.statistics-page .candidate-list label span strong{color:#be123c;font-size:inherit}
+.statistics-page .candidate-list label small{font-weight:700}
+.statistics-page .award-decision{gap:7px;margin-top:10px}
+.statistics-page .award-decision textarea{min-height:58px;background:#fff;font:inherit;font-size:11px;resize:vertical}
+.statistics-page .award-decision button{min-height:42px;cursor:pointer}
+.statistics-page .award-decision button:focus-visible{outline:2px solid #881337;outline-offset:2px}
+.statistics-page .winner-result{align-items:stretch;gap:7px;margin-top:10px}
+.statistics-page .winner-result .winner{display:flex;align-items:center;min-width:0;padding:10px;font-size:11px;overflow-wrap:anywhere}
+.statistics-page .winner-result button{font-size:11px}
+@media (max-width:379px){.statistics-page{padding-right:14px;padding-left:14px}.statistics-heading h1{font-size:24px}.statistics-heading span{font-size:9px}.statistics-page .statistics-heading .month-input{width:121px;font-size:12px}.attendance-stat-rate{grid-template-columns:auto 48px}.attendance-rate-track{width:48px}.statistics-page .duty-stats .duty-stat{padding:7px 6px}.statistics-page .duty-stats .duty-stat b{font-size:10px}}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 .grid a{background:#fff;border-radius:14px;padding:13px 10px;color:#64748b;text-decoration:none;font-size:11px;box-shadow:0 2px 10px #0f172a0d}
 .grid strong{display:block;color:#111827;font-size:19px;margin-top:7px}
