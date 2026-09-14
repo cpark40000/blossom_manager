@@ -26,7 +26,7 @@ type DatasetPhoto = {
   detection_error: string | null;
   annotations: Annotation[];
 };
-type FaceModel = { id: string; algorithm: string; member_count: number; training_face_count: number; is_active: boolean };
+type FaceModel = { id: string; algorithm: string; member_count: number; training_face_count: number; distance_threshold: number; metrics_json: string; is_active: boolean };
 
 export default function FaceLabelingPage() {
   const router = useRouter();
@@ -83,6 +83,11 @@ export default function FaceLabelingPage() {
     }
     return members.map(member => ({ member, count: counts[member.id] || 0 })).sort((a, b) => a.count - b.count || a.member.name.localeCompare(b.member.name, "ko"));
   }, [members, photos]);
+  const modelQuality = useMemo(() => {
+    if (!model) return null;
+    try { return JSON.parse(model.metrics_json).validation as { validation_samples: number; top1_accuracy: number | null; precision: number | null; recall: number | null }; }
+    catch { return null; }
+  }, [model]);
 
   async function preparePhotos() {
     if (busy) return;
@@ -148,6 +153,7 @@ export default function FaceLabelingPage() {
       <p>빨간 얼굴 상자를 누른 뒤 회원 이름을 선택하세요. 외부인이나 식별하기 어려운 얼굴은 미확인 또는 제외로 표시합니다.</p>
       <button className="button" type="button" disabled={busy} onClick={preparePhotos}>{busy ? "얼굴 찾는 중…" : photos.length ? "새 사진 확인" : "41장 사진 준비"}</button>
       <div className="face-model-status"><span>{model ? `활성 모델: ${model.member_count}명 · 얼굴 ${model.training_face_count}개` : `이름 라벨 ${progress.named}개 · 학습 전`}</span><button className="small-button" type="button" disabled={training || progress.named === 0} onClick={trainModel}>{training ? "학습 중…" : model ? "다시 학습" : "모델 학습"}</button></div>
+      {modelQuality && <p className="model-quality">{modelQuality.validation_samples ? `분리 검증 ${modelQuality.validation_samples}건 · 1순위 정확도 ${Math.round((modelQuality.top1_accuracy || 0) * 100)}% · 추천 정밀도 ${Math.round((modelQuality.precision || 0) * 100)}%` : "아직 교차 검증 표본이 부족해 보수적인 추천 기준을 적용했습니다."}</p>}
       <details className="label-coverage"><summary>회원별 학습 표본 · 3개 이상 {coverage.filter(item => item.count >= 3).length}명</summary><div>{coverage.map(({ member, count }) => <span className={count >= 3 ? "ready" : ""} key={member.id}>{member.name} {count}개</span>)}</div></details>
       <button className="label-backup-button" type="button" onClick={downloadBackup}>라벨 백업 내려받기</button>
     </section>

@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from app import main
 from app.database import Base
-from app.face_labeling import DetectedFace, predict_lbph_faces, resolve_source_photo, train_lbph_model
+from app.face_labeling import DetectedFace, TrainingFaceExample, predict_lbph_faces, resolve_source_photo, train_lbph_model
 from app.main import app, get_session
 from app.models import Account, AttendanceRecord, AttendanceSource, Event, EventPhoto, EventPhotoRecognition, EventType, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, SystemRole
 from app.security import hash_password
@@ -107,7 +107,7 @@ def test_lbph_model_artifacts_can_predict_training_identity(tmp_path) -> None:
     second = np.zeros((128, 128), dtype=np.uint8)
     cv2.circle(first, (38, 64), 24, 255, -1)
     cv2.rectangle(second, (68, 36), (112, 92), 255, -1)
-    examples = [("member-a", first.copy()) for _ in range(3)] + [("member-b", second.copy()) for _ in range(3)]
+    examples = [TrainingFaceExample("member-a", f"a-{index}", first.copy()) for index in range(4)] + [TrainingFaceExample("member-b", f"b-{index}", second.copy()) for index in range(4)]
     filename, metadata = train_lbph_model(examples, tmp_path, "model")
     color = cv2.cvtColor(first, cv2.COLOR_GRAY2BGR)
     prediction = predict_lbph_faces(
@@ -117,7 +117,8 @@ def test_lbph_model_artifacts_can_predict_training_identity(tmp_path) -> None:
         filename,
         distance_threshold=1000,
     )[0]
-    assert metadata["training_face_count"] == 6
+    assert metadata["training_face_count"] == 8
+    assert metadata["validation"]["validation_samples"] > 0
     assert prediction[1] == "member-a"
 
 

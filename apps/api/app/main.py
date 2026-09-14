@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.config import club_timezone, cors_origin_regex, cors_origins, face_dataset_path, face_detector_model_path, face_label_backup_path, face_labeling_enabled, face_model_artifact_path, max_photo_bytes
-from app.face_labeling import DetectedFace, decode_image, detect_faces, detect_faces_in_image, image_dimensions, list_source_photos, normalized_face_crop, predict_lbph_faces, resolve_source_photo, train_lbph_model
+from app.face_labeling import DetectedFace, TrainingFaceExample, decode_image, detect_faces, detect_faces_in_image, image_dimensions, list_source_photos, normalized_face_crop, predict_lbph_faces, resolve_source_photo, train_lbph_model
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AttendanceSource, AttendanceStatus, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventPhotoRecognition, EventStatus, FaceAnnotation, FaceDatasetPhoto, FaceLabelStatus, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
@@ -1202,7 +1202,11 @@ def train_face_model(
         face = DetectedFace(
             annotation.x, annotation.y, annotation.width, annotation.height, annotation.confidence
         )
-        examples.append((annotation.member_id, normalized_face_crop(image, face)))
+        examples.append(TrainingFaceExample(
+            member_id=annotation.member_id,
+            photo_id=photo.id,
+            image=normalized_face_crop(image, face),
+        ))
     model = FaceModelVersion(
         algorithm="LBPH",
         status=FaceModelStatus.TRAINING,
@@ -1225,6 +1229,7 @@ def train_face_model(
     model.status = FaceModelStatus.READY
     model.member_count = len(metrics["member_face_counts"])
     model.training_face_count = int(metrics["training_face_count"])
+    model.distance_threshold = float(metrics["validation"]["recommended_threshold"])
     model.metrics_json = json.dumps(metrics, ensure_ascii=False, sort_keys=True)
     model.is_active = True
     session.commit()

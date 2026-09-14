@@ -19,6 +19,13 @@ class DetectedFace:
     confidence: float
 
 
+@dataclass(frozen=True)
+class TrainingFaceExample:
+    member_id: str
+    photo_id: str
+    image: np.ndarray
+
+
 def list_source_photos(dataset_path: Path) -> list[Path]:
     if not dataset_path.is_dir():
         raise FileNotFoundError(f"face dataset directory not found: {dataset_path}")
@@ -117,22 +124,92 @@ def normalized_face_crop(image: np.ndarray, face: DetectedFace, size: int = 128)
     return cv2.equalizeHist(resized)
 
 
+def _new_lbph_recognizer():
+    return cv2.face.LBPHFaceRecognizer_create(radius=2, neighbors=12, grid_x=8, grid_y=8)
+
+
+def _fit_lbph(examples: list[TrainingFaceExample]):
+    member_ids = sorted({example.member_id for example in examples})
+    member_to_label = {member_id: index for index, member_id in enumerate(member_ids)}
+    recognizer = _new_lbph_recognizer()
+    recognizer.train(
+        [example.image for example in examples],
+        np.asarray([member_to_label[example.member_id] for example in examples], dtype=np.int32),
+    )
+    return recognizer, member_to_label
+
+
+def _calibrate_lbph(examples: list[TrainingFaceExample]) -> dict[str, object]:
+    by_member: dict[str, list[TrainingFaceExample]] = {}
+    for example in examples:
+        by_member.setdefault(example.member_id, []).append(example)
+    validation_members = sorted(member_id for member_id, items in by_member.items() if len(items) >= 4)
+    if len(validation_members) < 2:
+        return {
+            "validation_samples": 0,
+            "top1_accuracy": None,
+            "precision": None,
+            "recall": None,
+            "recommended_threshold": 60.0,
+            "note": "회원별 4개 이상 라벨이 2명 이상 필요해 보수적 기본 임계값을 사용했습니다.",
+        }
+    fold_count = min(5, max(len(by_member[member_id]) for member_id in validation_members))
+    results: list[tuple[bool, float]] = []
+    for fold in range(fold_count):
+        holdouts: list[TrainingFaceExample] = []
+        training: list[TrainingFaceExample] = []
+        for member_id, items in by_member.items():
+            ordered = sorted(items, key=lambda item: item.photo_id)
+            if member_id in validation_members:
+                holdout = ordered[fold % len(ordered)]
+                holdouts.append(holdout)
+                training.extend(item for item in ordered if item is not holdout)
+            else:
+                training.extend(ordered)
+        recognizer, member_to_label = _fit_lbph(training)
+        label_to_member = {label: member_id for member_id, label in member_to_label.items()}
+        for holdout in holdouts:
+            label, distance = recognizer.predict(holdout.image)
+            results.append((label_to_member.get(label) == holdout.member_id, float(distance)))
+    best = None
+    thresholds = sorted({distance for _, distance in results})
+    for threshold in thresholds:
+        true_positive = sum(correct and distance <= threshold for correct, distance in results)
+        false_positive = sum((not correct) and distance <= threshold for correct, distance in results)
+        precision = true_positive / (true_positive + false_positive) if true_positive + false_positive else 1.0
+        recall = true_positive / len(results)
+        beta_squared = 0.25
+        score = (
+            (1 + beta_squared) * precision * recall / (beta_squared * precision + recall)
+            if precision + recall else 0.0
+        )
+        candidate = (score, precision, recall, -threshold)
+        if best is None or candidate > best[0]:
+            best = (candidate, threshold, precision, recall)
+    assert best is not None
+    _, threshold, precision, recall = best
+    return {
+        "validation_samples": len(results),
+        "top1_accuracy": sum(correct for correct, _ in results) / len(results),
+        "precision": precision,
+        "recall": recall,
+        "recommended_threshold": round(float(threshold), 4),
+        "evaluation": "repeated per-member holdout, F0.5 precision-weighted threshold",
+    }
+
+
 def train_lbph_model(
-    examples: list[tuple[str, np.ndarray]], artifact_directory: Path, model_id: str
+    examples: list[TrainingFaceExample], artifact_directory: Path, model_id: str
 ) -> tuple[str, dict[str, object]]:
     counts: dict[str, int] = {}
-    for member_id, _ in examples:
-        counts[member_id] = counts.get(member_id, 0) + 1
+    for example in examples:
+        counts[example.member_id] = counts.get(example.member_id, 0) + 1
     eligible_members = sorted(member_id for member_id, count in counts.items() if count >= 3)
     if len(eligible_members) < 2:
         raise ValueError("최소 2명, 회원별 3개 이상의 얼굴 라벨이 필요합니다.")
-    member_to_label = {member_id: index for index, member_id in enumerate(eligible_members)}
-    training_examples = [(member_id, image) for member_id, image in examples if member_id in member_to_label]
-    recognizer = cv2.face.LBPHFaceRecognizer_create(radius=2, neighbors=12, grid_x=8, grid_y=8)
-    recognizer.train(
-        [image for _, image in training_examples],
-        np.asarray([member_to_label[member_id] for member_id, _ in training_examples], dtype=np.int32),
-    )
+    training_examples = [example for example in examples if example.member_id in eligible_members]
+    validation = _calibrate_lbph(training_examples)
+    recognizer, member_to_label = _fit_lbph(training_examples)
     artifact_directory.mkdir(parents=True, exist_ok=True)
     artifact_filename = f"{model_id}.yml"
     recognizer.write(str(artifact_directory / artifact_filename))
@@ -141,6 +218,7 @@ def train_lbph_model(
         "label_to_member": {str(label): member_id for member_id, label in member_to_label.items()},
         "member_face_counts": {member_id: counts[member_id] for member_id in eligible_members},
         "training_face_count": len(training_examples),
+        "validation": validation,
     }
     (artifact_directory / f"{model_id}.json").write_text(
         json.dumps(metadata, ensure_ascii=False, sort_keys=True), encoding="utf-8"
