@@ -60,6 +60,59 @@ def test_source_photo_resolution_blocks_path_traversal(tmp_path) -> None:
         raise AssertionError("path traversal must be rejected")
 
 
+def test_admin_can_upload_training_photos_with_immediate_detection(tmp_path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    monkeypatch.setattr(main, "face_dataset_path", lambda: dataset)
+    monkeypatch.setattr(main, "face_labeling_enabled", lambda: True)
+    monkeypatch.setattr(main, "detect_faces_in_image", lambda *_: [DetectedFace(10, 12, 30, 32, 0.98)])
+
+    client, session = make_client()
+    try:
+        add_account(session, "관리자", "admin", SystemRole.ADMIN)
+        add_account(session, "회원", "member", SystemRole.MEMBER)
+        admin_headers = headers(client, "admin")
+        member_headers = headers(client, "member")
+        success, encoded = cv2.imencode(".jpg", np.zeros((80, 120, 3), dtype=np.uint8))
+        assert success
+        content = encoded.tobytes()
+
+        assert client.post(
+            "/face-labeling/photos",
+            headers=member_headers,
+            files={"file": ("group.jpg", content, "image/jpeg")},
+        ).status_code == 403
+        assert client.post(
+            "/face-labeling/photos",
+            headers=admin_headers,
+            files={"file": ("group.gif", content, "image/gif")},
+        ).status_code == 415
+
+        uploaded = client.post(
+            "/face-labeling/photos",
+            headers=admin_headers,
+            files={"file": ("group.jpg", content, "image/jpeg")},
+        )
+        assert uploaded.status_code == 201
+        assert uploaded.json()["source_filename"] == "group.jpg"
+        assert uploaded.json()["width"] == 120
+        assert uploaded.json()["height"] == 80
+        assert uploaded.json()["detection_completed_at"] is not None
+        assert len(uploaded.json()["annotations"]) == 1
+        assert (dataset / "group.jpg").read_bytes() == content
+
+        duplicate = client.post(
+            "/face-labeling/photos",
+            headers=admin_headers,
+            files={"file": ("group.jpg", content, "image/jpeg")},
+        )
+        assert duplicate.status_code == 201
+        assert duplicate.json()["source_filename"] != "group.jpg"
+        assert len(list(dataset.glob("group*.jpg"))) == 2
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
 def test_admin_can_import_detect_and_label_but_member_cannot(tmp_path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
     dataset.mkdir()

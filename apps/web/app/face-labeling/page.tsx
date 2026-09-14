@@ -1,6 +1,6 @@
 "use client";
 
-import { PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import BottomNav from "../components/BottomNav";
 import { ApiError, apiFetch, apiFetchBlob, Member } from "../lib/api";
@@ -57,6 +57,7 @@ export default function FaceLabelingPage() {
   const [imageUrl, setImageUrl] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [training, setTraining] = useState(false);
   const [model, setModel] = useState<FaceModel | null>(null);
   const [drawingMode, setDrawingMode] = useState(false);
@@ -192,6 +193,36 @@ export default function FaceLabelingPage() {
       setMessage(`${imported.found}장 확인 · 얼굴 ${detected.detected}개 새로 발견 · 실패 ${imported.failed + detected.failed}장`);
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "사진 준비에 실패했습니다."); }
     finally { setBusy(false); }
+  }
+
+  async function uploadTrainingPhotos(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!files.length || uploadingPhotos) return;
+    setUploadingPhotos(true);
+    setMessage(`${files.length}장의 학습 사진을 추가하고 얼굴을 찾는 중입니다.`);
+    try {
+      const uploaded: DatasetPhoto[] = [];
+      for (const file of files) {
+        const body = new FormData();
+        body.append("file", file);
+        uploaded.push(await apiFetch<DatasetPhoto>("/face-labeling/photos", { method: "POST", body }));
+      }
+      const loadedPhotos = await apiFetch<DatasetPhoto[]>("/face-labeling/photos");
+      setPhotos(loadedPhotos);
+      const firstUploadedIndex = loadedPhotos.findIndex(photo => photo.id === uploaded[0]?.id);
+      if (firstUploadedIndex >= 0) setPhotoIndex(firstUploadedIndex);
+      setSelectedFaceId(null);
+      setSuggestions({});
+      setSuggestionsLoaded(false);
+      setModel(null);
+      const detectedFaceCount = uploaded.reduce((total, photo) => total + photo.annotations.length, 0);
+      setMessage(`${uploaded.length}장 추가 · 얼굴 ${detectedFaceCount}개를 찾았습니다. 이름 지정 후 다시 학습해주세요.`);
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "학습 사진을 추가하지 못했습니다.");
+    } finally {
+      setUploadingPhotos(false);
+    }
   }
 
   async function updateLabel(annotation: Annotation, value: string) {
@@ -362,7 +393,13 @@ export default function FaceLabelingPage() {
     <section className="card face-labeling-summary">
       <strong>사진 {photos.length}장 · 처리 {progress.labeled}/{progress.total}개 · 남음 {progress.total - progress.labeled}개</strong>
       <p>빨간 얼굴 상자를 누른 뒤 회원 이름을 선택하세요. 외부인이나 식별하기 어려운 얼굴은 미확인 또는 제외로 표시합니다.</p>
-      <button className="button" type="button" disabled={busy} onClick={preparePhotos}>{busy ? "얼굴 찾는 중…" : photos.length ? "새 사진 확인" : "41장 사진 준비"}</button>
+      <div className="face-photo-actions">
+        <label className={`button upload-button${uploadingPhotos || busy ? " disabled" : ""}`}>
+          {uploadingPhotos ? "사진 추가 중…" : "학습 사진 추가"}
+          <input type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple disabled={uploadingPhotos || busy} onChange={uploadTrainingPhotos} />
+        </label>
+        <button className="small-button" type="button" disabled={busy || uploadingPhotos} onClick={preparePhotos}>{busy ? "얼굴 찾는 중…" : photos.length ? "폴더 새 사진 확인" : "기존 사진 준비"}</button>
+      </div>
       <div className="face-model-status"><span>{model ? `활성 모델: ${modelAlgorithmLabel} · ${model.member_count}명 · 얼굴 ${model.training_face_count}개` : `이름 라벨 ${progress.named}개 · 학습 가능 ${trainingReadyCount}명`}</span><button className="small-button" type="button" disabled={training || trainingReadyCount < 2} onClick={trainModel}>{training ? "학습 중…" : model ? "다시 학습" : progress.labeled < progress.total ? "중간 모델 학습" : "최종 모델 학습"}</button></div>
       {!model && progress.labeled < progress.total && <p className="training-hint">미지정 얼굴이 남아 있습니다. 중간 모델은 시험할 수 있지만 최종 사용 전에는 모든 얼굴을 처리하고 다시 학습해주세요.</p>}
       {modelQuality && <p className={`model-quality${modelQualityIsGood ? "" : " warning"}`}>{modelQuality.validation_samples ? `분리 검증 ${modelQuality.validation_samples}건 · 1순위 정확도 ${Math.round((modelQuality.top1_accuracy ?? 0) * 100)}% · 추천 정밀도 ${Math.round((modelQuality.precision ?? 0) * 100)}% · 재현율 ${Math.round((modelQuality.recall ?? 0) * 100)}%${modelQualityIsGood ? " · 사용 권장" : " · 라벨 재점검 권장"}` : "검증 가능 표본이 부족해 보수적인 추천 기준을 적용했습니다. 회원별 얼굴을 4개 이상 확보해주세요."}</p>}

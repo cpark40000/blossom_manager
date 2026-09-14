@@ -1172,6 +1172,74 @@ def list_face_dataset(
     return [face_dataset_photo_response(session, photo) for photo in photos]
 
 
+@app.post(
+    "/face-labeling/photos",
+    response_model=FaceDatasetPhotoResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_face_dataset_photo(
+    file: UploadFile = File(...),
+    _: Member = Depends(require_roles(SystemRole.ADMIN)),
+    session: Session = Depends(get_session),
+) -> FaceDatasetPhotoResponse:
+    ensure_face_labeling_enabled()
+    source_name = Path(file.filename or "").name
+    suffix = Path(source_name).suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".png"} or not (file.content_type or "").startswith("image/"):
+        raise HTTPException(status_code=415, detail="JPG 또는 PNG 이미지만 추가할 수 있습니다.")
+    limit = max_photo_bytes()
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(status_code=413, detail=f"photo exceeds {limit} byte limit")
+    try:
+        image = decode_image(content)
+        faces = detect_faces_in_image(image, face_detector_model_path())
+    except (FileNotFoundError, ValueError, cv2.error) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+    dataset = face_dataset_path()
+    dataset.mkdir(parents=True, exist_ok=True)
+    stem = Path(source_name).stem[:160].strip() or "training-photo"
+    stored_name = f"{stem}{suffix}"
+    existing_names = set(session.scalars(select(FaceDatasetPhoto.source_filename)))
+    while stored_name in existing_names or (dataset / stored_name).exists():
+        stored_name = f"{stem}-{str(uuid4())[:8]}{suffix}"
+    target = dataset / stored_name
+    temporary = dataset / f".{uuid4()}.upload"
+    try:
+        temporary.write_bytes(content)
+        temporary.chmod(0o600)
+        temporary.replace(target)
+        photo = FaceDatasetPhoto(
+            source_filename=stored_name,
+            width=int(image.shape[1]),
+            height=int(image.shape[0]),
+            detection_completed_at=datetime.now(timezone.utc),
+        )
+        session.add(photo)
+        session.flush()
+        session.add_all(
+            FaceAnnotation(
+                dataset_photo_id=photo.id,
+                face_index=index,
+                x=face.x,
+                y=face.y,
+                width=face.width,
+                height=face.height,
+                confidence=face.confidence,
+            )
+            for index, face in enumerate(faces)
+        )
+        session.commit()
+        session.refresh(photo)
+    except Exception:
+        session.rollback()
+        target.unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)
+        raise
+    return face_dataset_photo_response(session, photo)
+
+
 @app.get("/face-labeling/photos/{photo_id}/content")
 def get_face_dataset_photo(
     photo_id: str,
