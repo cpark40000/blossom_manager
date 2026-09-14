@@ -15,8 +15,10 @@ nav .active{color:#e11d48;font-weight:700}
 .page-heading{display:flex;align-items:center;justify-content:space-between}
 .logout-button{border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#475569;padding:7px 10px;font-size:12px;font-weight:700;cursor:pointer}
 .compact{font-size:13px}
-.month-controls{display:flex;justify-content:space-between;margin-bottom:14px}
+.month-controls{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-bottom:14px}
 .month-controls button{border:0;background:#e2e8f0;border-radius:8px;padding:7px 12px}
+.month-controls button:first-child{justify-self:start}
+.month-controls button:last-child{justify-self:end}
 .calendar-weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-bottom:5px;text-align:center;color:#64748b;font-size:12px;font-weight:700}
 .calendar-weekdays span{min-width:0}
 .calendar-weekdays span:first-child{color:#dc2626}
