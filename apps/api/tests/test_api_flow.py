@@ -788,7 +788,7 @@ def test_korean_month_boundary_is_used_for_statistics() -> None:
         session.close()
 
 
-def test_resting_member_can_log_in_but_is_excluded_from_attendance_and_upcoming_duties() -> None:
+def test_resting_member_can_be_recorded_for_attendance_but_is_excluded_from_statistics_and_duties() -> None:
     client, session = make_client()
     try:
         admin = add_account(session, name="관리자", nickname="관리자", login_id="admin", role=SystemRole.ADMIN)
@@ -847,7 +847,7 @@ def test_resting_member_can_log_in_but_is_excluded_from_attendance_and_upcoming_
             headers=headers,
             json={"confirm": True, "records": [{"member_id": member.id, "status": "PRESENT"}]},
         )
-        assert attendance.status_code == 409
+        assert attendance.status_code == 200
         fulfillment = client.put(
             f"/events/{past_event['id']}/duties/WATER/fulfillments",
             headers=headers,

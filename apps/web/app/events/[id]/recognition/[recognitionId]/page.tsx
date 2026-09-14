@@ -52,14 +52,14 @@ export default function RecognitionReviewPage() {
       if (session.member.system_role !== "ADMIN" && session.member.system_role !== "OPERATOR") { router.replace(`/events/${id}`); return; }
       const loaded = recognitions.find(item => item.id === recognitionId);
       if (!loaded) { setMessage("얼굴 인식 결과를 찾지 못했습니다."); return; }
-      const activeMembers = loadedMembers.filter(member => member.status === "ACTIVE").sort((a, b) => a.name.localeCompare(b.name, "ko"));
-      const activeMemberIds = new Set(activeMembers.map(member => member.id));
+      const eligibleMembers = loadedMembers.filter(member => member.status === "ACTIVE" || member.status === "RESTING").sort((a, b) => a.name.localeCompare(b.name, "ko"));
+      const eligibleMemberIds = new Set(eligibleMembers.map(member => member.id));
       setEvent(loadedEvent); setRecognition(loaded);
-      setMembers(activeMembers);
+      setMembers(eligibleMembers);
       setSelectedMemberIds(Array.from(new Set(loaded.candidates.flatMap(candidate => {
         if (candidate.review_status === "REJECTED") return [];
         const memberId = candidate.reviewed_member_id || candidate.predicted_member_id;
-        return memberId && activeMemberIds.has(memberId) ? [memberId] : [];
+        return memberId && eligibleMemberIds.has(memberId) ? [memberId] : [];
       }))));
     }).catch(cause => {
       if (cause instanceof ApiError && cause.status === 401) router.replace("/login");
@@ -78,8 +78,7 @@ export default function RecognitionReviewPage() {
 
   const memberById = useMemo(() => Object.fromEntries(members.map(member => [member.id, member])), [members]);
   const unknownFaceCount = recognition?.candidates.filter(candidate => !candidate.is_manual && !candidate.predicted_member_id).length ?? 0;
-  const restingFaceCount = recognition?.candidates.filter(candidate => !candidate.is_manual && candidate.predicted_member_id && !memberById[candidate.predicted_member_id]).length ?? 0;
-  const excludedFaceCount = unknownFaceCount + restingFaceCount;
+  const excludedFaceCount = unknownFaceCount;
   const availableMembers = members.filter(member => !selectedMemberIds.includes(member.id));
 
   async function updateSelection(memberIds: string[]) {
@@ -119,7 +118,7 @@ export default function RecognitionReviewPage() {
     </div>
     <section className="candidate-member-section"><h2>참석 후보</h2><div className="candidate-member-grid">{selectedMemberIds.map(memberId => <div className="candidate-member-button" key={memberId}><span>{memberById[memberId]?.name ?? "알 수 없는 회원"}</span><button type="button" aria-label={`${memberById[memberId]?.name ?? "회원"} 삭제`} disabled={savingSelection} onClick={() => updateSelection(selectedMemberIds.filter(id => id !== memberId))}>×</button></div>)}<button className="candidate-member-add" type="button" disabled={savingSelection || availableMembers.length === 0} onClick={() => setAddingMember(current => !current)}>+ 회원 추가</button></div>
       {addingMember && <div className="candidate-member-picker"><select aria-label="추가할 회원" defaultValue="" disabled={savingSelection} onChange={change => { if (change.target.value) updateSelection([...selectedMemberIds, change.target.value]); }}><option value="">회원 선택</option>{availableMembers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select><button type="button" onClick={() => setAddingMember(false)}>취소</button></div>}
-      {excludedFaceCount > 0 && <p className="muted">AI가 이름을 찾지 못했거나 현재 휴식 중인 얼굴 {excludedFaceCount}명은 후보에 포함하지 않았습니다. 사진에서 참석자를 확인한 뒤 필요한 회원을 추가해주세요.</p>}
+      {excludedFaceCount > 0 && <p className="muted">AI가 이름을 찾지 못한 얼굴 {excludedFaceCount}명은 후보에 포함하지 않았습니다. 사진에서 참석자를 확인한 뒤 필요한 회원을 추가해주세요.</p>}
     </section>
     {message && <p className="notice">{message}</p>}
     <button className="full-button" type="button" disabled={staging || savingSelection} onClick={stageAttendance}>{staging ? "전달 중…" : `출석 화면에서 ${selectedMemberIds.length}명 최종 확인`}</button>

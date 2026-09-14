@@ -25,7 +25,7 @@ export default function ManualAttendancePage() {
         setMessage("관리자 또는 운영진만 출석을 확정할 수 있습니다."); return;
       }
       const eligibleMembers = loadedMembers
-        .filter(member => member.status === "ACTIVE")
+        .filter(member => member.status === "ACTIVE" || member.status === "RESTING")
         .sort((left, right) => left.name.localeCompare(right.name, "ko"));
       setMembers(eligibleMembers);
       const eligibleMemberIds = new Set(eligibleMembers.map(member => member.id));
@@ -63,7 +63,7 @@ export default function ManualAttendancePage() {
       const isSelected = selected.includes(member.id);
       return <button type="button" disabled={isFutureEvent} aria-pressed={isSelected} className={`attendance-person${isSelected ? " selected" : ""}`} onClick={() => toggleAttendance(member.id)} key={member.id}>
         <span className="attendance-check">{isSelected ? "✓" : ""}</span>
-        <span><b>{member.name}</b></span>
+        <span><b>{member.name}</b>{member.status === "RESTING" && <small>휴식</small>}</span>
       </button>;
     })}</div>
     {message && <p className="notice">{message}</p>}

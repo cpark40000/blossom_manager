@@ -306,6 +306,8 @@ def test_event_photo_recognition_keeps_ambiguous_faces_for_manual_review(monkeyp
     try:
         admin = add_account(session, "관리자", "admin", SystemRole.ADMIN)
         manually_added_member = add_account(session, "일반 회원", "member", SystemRole.MEMBER)
+        manually_added_member.status = main.MemberStatus.RESTING
+        session.commit()
         recognized_member = Member(
             name="인식 회원",
             joined_at=date(2024, 1, 1),

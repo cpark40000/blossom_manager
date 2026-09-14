@@ -161,7 +161,7 @@ def reconcile_face_review_attendance(session: Session, event_id: str) -> tuple[i
             EventPhotoRecognition.status == FaceRecognitionStatus.READY,
             FaceRecognitionCandidate.review_status == FaceReviewStatus.CONFIRMED,
             FaceRecognitionCandidate.reviewed_member_id.is_not(None),
-            Member.status == MemberStatus.ACTIVE,
+            Member.status.in_((MemberStatus.ACTIVE, MemberStatus.RESTING)),
         )
         .order_by(EventPhotoRecognition.created_at, FaceRecognitionCandidate.face_index)
     ).all()
@@ -945,8 +945,8 @@ def save_attendance(event_id: str, payload: AttendanceBatch, actor: Member = Dep
         member = session.get(Member, item.member_id)
         if member is None:
             raise HTTPException(status_code=404, detail=f"member not found: {item.member_id}")
-        if member.status != MemberStatus.ACTIVE:
-            raise HTTPException(status_code=409, detail="휴식 중인 회원은 출석을 입력할 수 없습니다.")
+        if member.status not in (MemberStatus.ACTIVE, MemberStatus.RESTING):
+            raise HTTPException(status_code=409, detail="활동 또는 휴식 중인 회원만 출석을 입력할 수 있습니다.")
         record = session.scalar(select(AttendanceRecord).where(AttendanceRecord.event_id == event_id, AttendanceRecord.member_id == item.member_id))
         if record is None:
             record = AttendanceRecord(event_id=event_id, member_id=item.member_id, status=item.status)
@@ -1610,8 +1610,8 @@ def review_face_candidate(
         raise HTTPException(status_code=404, detail="face candidate not found")
     if payload.member_id is not None:
         member = session.get(Member, payload.member_id)
-        if member is None or member.status != MemberStatus.ACTIVE:
-            raise HTTPException(status_code=409, detail="활동 중인 회원만 출석 후보로 확인할 수 있습니다.")
+        if member is None or member.status not in (MemberStatus.ACTIVE, MemberStatus.RESTING):
+            raise HTTPException(status_code=409, detail="활동 또는 휴식 중인 회원만 출석 후보로 확인할 수 있습니다.")
         duplicate = session.scalar(select(FaceRecognitionCandidate).where(
             FaceRecognitionCandidate.recognition_id == recognition_id,
             FaceRecognitionCandidate.reviewed_member_id == payload.member_id,
@@ -1646,12 +1646,12 @@ def select_recognition_members(
         raise HTTPException(status_code=409, detail="완료된 얼굴 인식 결과만 검토할 수 있습니다.")
 
     requested_member_ids = set(payload.member_ids)
-    active_member_ids = set(session.scalars(select(Member.id).where(
+    eligible_member_ids = set(session.scalars(select(Member.id).where(
         Member.id.in_(requested_member_ids),
-        Member.status == MemberStatus.ACTIVE,
+        Member.status.in_((MemberStatus.ACTIVE, MemberStatus.RESTING)),
     ))) if requested_member_ids else set()
-    if active_member_ids != requested_member_ids:
-        raise HTTPException(status_code=409, detail="활동 중인 회원만 참석 후보로 선택할 수 있습니다.")
+    if eligible_member_ids != requested_member_ids:
+        raise HTTPException(status_code=409, detail="활동 또는 휴식 중인 회원만 참석 후보로 선택할 수 있습니다.")
 
     candidates = list(session.scalars(
         select(FaceRecognitionCandidate)
