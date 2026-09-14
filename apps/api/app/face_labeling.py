@@ -286,9 +286,11 @@ def train_sface_centroid_model(
         **metadata,
         "centroids": {member_id: centroid.tolist() for member_id, centroid in centroids.items()},
     }
-    (artifact_directory / artifact_filename).write_text(
+    artifact_path = artifact_directory / artifact_filename
+    artifact_path.write_text(
         json.dumps(artifact, ensure_ascii=False, sort_keys=True), encoding="utf-8"
     )
+    artifact_path.chmod(0o600)
     return artifact_filename, metadata
 
 
@@ -405,7 +407,9 @@ def train_lbph_model(
     recognizer, member_to_label = _fit_lbph(training_examples)
     artifact_directory.mkdir(parents=True, exist_ok=True)
     artifact_filename = f"{model_id}.yml"
-    recognizer.write(str(artifact_directory / artifact_filename))
+    model_path = artifact_directory / artifact_filename
+    recognizer.write(str(model_path))
+    model_path.chmod(0o600)
     metadata = {
         "algorithm": "LBPH",
         "label_to_member": {str(label): member_id for member_id, label in member_to_label.items()},
@@ -413,9 +417,11 @@ def train_lbph_model(
         "training_face_count": len(training_examples),
         "validation": validation,
     }
-    (artifact_directory / f"{model_id}.json").write_text(
+    metadata_path = artifact_directory / f"{model_id}.json"
+    metadata_path.write_text(
         json.dumps(metadata, ensure_ascii=False, sort_keys=True), encoding="utf-8"
     )
+    metadata_path.chmod(0o600)
     return artifact_filename, metadata
 
 

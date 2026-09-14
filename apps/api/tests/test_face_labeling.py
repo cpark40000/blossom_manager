@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
+import stat
 
 import cv2
 import numpy as np
@@ -112,6 +113,7 @@ def test_admin_can_import_detect_and_label_but_member_cannot(tmp_path, monkeypat
         assert saved.json()["member_id"] == member.id
         assert saved.json()["label_status"] == "LABELED"
         assert backup_path.is_file()
+        assert stat.S_IMODE(backup_path.stat().st_mode) == 0o600
         exported = client.get("/face-labeling/export", headers=admin_headers)
         assert exported.status_code == 200
         assert exported.json()["version"] == 1
@@ -154,6 +156,7 @@ def test_sface_centroid_model_calibrates_with_separated_embeddings(tmp_path) -> 
     filename, metadata = train_sface_centroid_model(examples, tmp_path, "sface-model")
     assert filename.endswith(".sface.json")
     assert (tmp_path / filename).is_file()
+    assert stat.S_IMODE((tmp_path / filename).stat().st_mode) == 0o600
     assert metadata["training_face_count"] == 8
     assert metadata["validation"]["top1_accuracy"] == 1.0
     assert metadata["validation"]["precision"] == 1.0

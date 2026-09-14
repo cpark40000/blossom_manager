@@ -181,6 +181,7 @@ def write_face_label_backup(session: Session) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.name}.{uuid4()}.tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.chmod(0o600)
     temporary.replace(destination)
 
 
