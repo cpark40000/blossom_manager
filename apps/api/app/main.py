@@ -1041,6 +1041,37 @@ def attendance_award_ranking(year: int, month: int, _: Member = Depends(current_
     }
 
 
+@app.get("/awards/attendance/history")
+def attendance_award_history(_: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[dict[str, object]]:
+    awards = list(session.scalars(select(AttendanceAward).order_by(AttendanceAward.award_month.desc(), AttendanceAward.created_at)))
+    member_ids = {award.member_id for award in awards}
+    members = {
+        member.id: member
+        for member in session.scalars(select(Member).where(Member.id.in_(member_ids)))
+    } if member_ids else {}
+    grouped: dict[date, list[AttendanceAward]] = {}
+    for award in awards:
+        grouped.setdefault(award.award_month, []).append(award)
+    return [
+        {
+            "year": award_month.year,
+            "month": award_month.month,
+            "period_start": award_period_bounds(award_month.year, award_month.month)[0].isoformat(),
+            "period_end": award_period_bounds(award_month.year, award_month.month)[1].isoformat(),
+            "winners": [
+                {
+                    "member_id": award.member_id,
+                    "member_name": members[award.member_id].name if award.member_id in members else "탈퇴 회원",
+                    "score": float(award.calculated_score),
+                    "award_type": award.award_type.value,
+                }
+                for award in month_awards
+            ],
+        }
+        for award_month, month_awards in grouped.items()
+    ]
+
+
 @app.put("/awards/attendance/{year}/{month}")
 def decide_attendance_award(year: int, month: int, payload: AwardDecision, actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)), session: Session = Depends(get_session)) -> dict[str, int]:
     ranking, _ = build_award_ranking(year, month, session)

@@ -9,10 +9,12 @@ type AttendanceStat = { member_id: string; eligible_events: number; attended_eve
 type DutyStat = { member_id: string; nickname: string; assigned: Record<string, number>; fulfilled: Record<string, number>; substituted: Record<string, number> };
 type Candidate = { member_id: string; nickname: string; score: number; previous_month_score: number; eligible: boolean; selectable: boolean; exclusion_reason: string | null; rank: number | null; is_tied: boolean };
 type AwardData = { period_start: string; period_end: string; candidates: Candidate[]; winners: { member_id: string; score: number; award_type: string; decision_reason: string | null }[] };
-type StatisticsCategory = "AWARD" | "ATTENDANCE" | "VEST" | "WATER";
+type AwardHistoryEntry = { year: number; month: number; period_start: string; period_end: string; winners: { member_id: string; member_name: string; score: number; award_type: string }[] };
+type StatisticsCategory = "AWARD" | "HISTORY" | "ATTENDANCE" | "VEST" | "WATER";
 const reasonLabel: Record<string, string> = { INACTIVE: "휴식/비활동", NOT_JOINED: "가입 전", EXCLUDED_POSITION: "감독·코치/제외", COOLDOWN: "최근 3개월 수상" };
 const categoryLabels: { value: StatisticsCategory; label: string }[] = [
   { value: "AWARD", label: "이번달 출석왕" },
+  { value: "HISTORY", label: "역대 출석왕" },
   { value: "ATTENDANCE", label: "출석률 확인" },
   { value: "VEST", label: "조끼 당번" },
   { value: "WATER", label: "물 당번" },
@@ -46,6 +48,8 @@ export default function StatisticsPage() {
   const [vestDefaultMemberIds, setVestDefaultMemberIds] = useState<string[]>([]);
   const [waterDefaultMemberIds, setWaterDefaultMemberIds] = useState<string[]>([]);
   const [award, setAward] = useState<AwardData>({ period_start: "", period_end: "", candidates: [], winners: [] });
+  const [awardHistory, setAwardHistory] = useState<AwardHistoryEntry[]>([]);
+  const [historyYear, setHistoryYear] = useState("ALL");
   const [role, setRole] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [reason, setReason] = useState("");
@@ -58,16 +62,17 @@ export default function StatisticsPage() {
     setLoading(true); setMessage("");
     const { from, to } = clubMonthUtcRange(year, monthNumber);
     try {
-      const [loadedMembers, loadedAttendance, loadedDuties, loadedAward, vestDefaults, waterDefaults, session] = await Promise.all([
+      const [loadedMembers, loadedAttendance, loadedDuties, loadedAward, loadedAwardHistory, vestDefaults, waterDefaults, session] = await Promise.all([
         apiFetch<Member[]>("/members"),
         apiFetch<AttendanceStat[]>(`/statistics/attendance?year=${year}&month=${monthNumber}`),
         apiFetch<DutyStat[]>(`/statistics/duties?from_at=${encodeURIComponent(from)}&to_at=${encodeURIComponent(to)}`),
         apiFetch<AwardData>(`/awards/attendance?year=${year}&month=${monthNumber}`),
+        apiFetch<AwardHistoryEntry[]>("/awards/attendance/history"),
         apiFetch<{ member_ids: string[] }>("/duties/defaults/VEST"),
         apiFetch<{ member_ids: string[] }>("/duties/defaults/WATER"),
         apiFetch<{ member: Member }>("/auth/me"),
       ]);
-      setMembers(loadedMembers); setAttendance(loadedAttendance); setDuties(loadedDuties); setAward(loadedAward); setRole(session.member.system_role);
+      setMembers(loadedMembers); setAttendance(loadedAttendance); setDuties(loadedDuties); setAward(loadedAward); setAwardHistory(loadedAwardHistory); setRole(session.member.system_role);
       setVestDefaultMemberIds(vestDefaults.member_ids);
       setWaterDefaultMemberIds(waterDefaults.member_ids);
       setSelected(loadedAward.winners.map(winner => winner.member_id));
@@ -88,6 +93,8 @@ export default function StatisticsPage() {
   );
   const vestGroups = useMemo(() => buildDutyGroups("VEST", vestDefaultMemberIds, duties, members), [duties, members, vestDefaultMemberIds]);
   const waterGroups = useMemo(() => buildDutyGroups("WATER", waterDefaultMemberIds, duties, members), [duties, members, waterDefaultMemberIds]);
+  const historyYears = useMemo(() => [...new Set(awardHistory.map(item => item.year))].sort((left, right) => right - left), [awardHistory]);
+  const visibleAwardHistory = useMemo(() => awardHistory.filter(item => historyYear === "ALL" || item.year === Number(historyYear)), [awardHistory, historyYear]);
   const canDecide = role === "ADMIN" || role === "OPERATOR";
 
   async function decide() {
@@ -102,6 +109,9 @@ export default function StatisticsPage() {
     {loading && <p className="muted">집계 중…</p>}{message && <p className="notice">{message}</p>}
     <div className="statistics-categories">{categoryLabels.map(item => <button aria-pressed={category === item.value} className={category === item.value ? "active" : ""} onClick={() => setCategory(item.value)} key={item.value}>{item.label}</button>)}</div>
     {category === "ATTENDANCE" && <section><h2>출석률 확인</h2>{award.period_start && award.period_end && <p className="muted">집계 기간: {formatAwardDate(award.period_start)}~{formatAwardDate(award.period_end)} · 공식 출석 일정 기준</p>}<div className="stats-list">{sortedAttendance.map(item => <div key={item.member_id}><b>{displayName[item.member_id] ?? "회원"}</b><span>{item.attended_events}/{item.eligible_events}일</span><strong>{Math.round(item.attendance_rate * 100)}%</strong></div>)}</div></section>}
+    {category === "HISTORY" && <section><div className="history-heading"><h2>역대 출석왕</h2><select aria-label="출석왕 연도" value={historyYear} onChange={event => setHistoryYear(event.target.value)}><option value="ALL">전체 연도</option>{historyYears.map(item => <option value={item} key={item}>{item}년</option>)}</select></div>
+      {visibleAwardHistory.length > 0 ? <div className="award-history-list">{visibleAwardHistory.map(item => <article key={`${item.year}-${item.month}`}><div><b>{item.year}년 {item.month}월</b><small>{formatAwardDate(item.period_start)}~{formatAwardDate(item.period_end)}</small></div><p>{item.winners.map(winner => winner.member_name).join(", ")}</p>{item.winners.length > 1 && <span>공동 수상</span>}</article>)}</div> : <p className="muted">저장된 출석왕 기록이 없습니다.</p>}
+    </section>}
     {category === "VEST" && <section><h2>조끼 당번</h2>
       <div className="stats-list">{vestGroups.defaults.map(member => <div className="duty-stat" key={member.id}><b>{member.name}</b><span>수행 {vestGroups.statByMemberId.get(member.id)?.fulfilled.VEST ?? 0}회</span></div>)}</div>
       <h3 className="helper-title">도움을 준 사람들 <span aria-hidden="true">♥</span></h3>

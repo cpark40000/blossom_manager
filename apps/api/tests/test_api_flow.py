@@ -274,6 +274,13 @@ def test_admin_can_complete_event_and_attendance_flow() -> None:
         saved_award = client.get("/awards/attendance?year=2026&month=9", headers=headers).json()
         assert {item["member_id"] for item in saved_award["winners"]} == {member.id, admin.id}
         assert {item["award_type"] for item in saved_award["winners"]} == {"CO_WINNER"}
+        award_history = client.get("/awards/attendance/history", headers=headers)
+        assert award_history.status_code == 200
+        assert award_history.json()[0]["year"] == 2026
+        assert award_history.json()[0]["month"] == 9
+        assert award_history.json()[0]["period_start"] == "2026-08-21"
+        assert award_history.json()[0]["period_end"] == "2026-09-20"
+        assert {item["member_name"] for item in award_history.json()[0]["winners"]} == {"김멤버", "관리자"}
         october = client.get("/awards/attendance?year=2026&month=10", headers=headers).json()
         cooled_down = next(item for item in october["candidates"] if item["member_id"] == member.id)
         assert cooled_down["exclusion_reason"] == "COOLDOWN"
