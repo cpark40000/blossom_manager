@@ -87,7 +87,7 @@ export default function RecognitionReviewPage() {
   }
 
   async function stageAttendance() {
-    if (!recognition || pendingCount > 0 || confirmedCount === 0) return;
+    if (!recognition || pendingCount > 0) return;
     setStaging(true); setMessage("");
     try {
       await apiFetch(`/recognitions/${recognition.id}/stage-attendance`, { method: "POST" });
@@ -111,7 +111,7 @@ export default function RecognitionReviewPage() {
       return <article className={selectedId === candidate.id ? "selected" : ""} key={candidate.id} onClick={() => setSelectedId(candidate.id)}><div><b>얼굴 {index + 1}</b><small>{suggested ? `추천: ${suggested}` : "추천 없음"}</small></div><select aria-label={`${index + 1}번 회원`} value={drafts[candidate.id] || ""} onChange={change => setDrafts(current => ({ ...current, [candidate.id]: change.target.value }))}><option value="">회원 선택</option>{members.map(member => <option disabled={confirmedElsewhere.has(member.id)} value={member.id} key={member.id}>{member.name}</option>)}</select><div className="candidate-review-actions"><button type="button" className={candidate.review_status === "REJECTED" ? "active reject" : ""} disabled={savingId !== null} onClick={() => review(candidate, "REJECTED")}>제외</button><button type="button" className={candidate.review_status === "CONFIRMED" ? "active" : ""} disabled={savingId !== null || !drafts[candidate.id]} onClick={() => review(candidate, "CONFIRMED")}>{savingId === candidate.id ? "저장 중…" : candidate.review_status === "CONFIRMED" ? "확인 완료" : "회원 확인"}</button></div></article>;
     })}</div>
     {message && <p className="notice">{message}</p>}
-    <button className="full-button" type="button" disabled={pendingCount > 0 || confirmedCount === 0 || staging} onClick={stageAttendance}>{staging ? "전달 중…" : pendingCount > 0 ? `남은 후보 ${pendingCount}명 검토 필요` : `출석 화면에서 ${confirmedCount}명 최종 확인`}</button>
+    <button className="full-button" type="button" disabled={pendingCount > 0 || staging} onClick={stageAttendance}>{staging ? "전달 중…" : pendingCount > 0 ? `남은 후보 ${pendingCount}명 검토 필요` : `출석 화면에서 ${confirmedCount}명 최종 확인`}</button>
     <Link className="secondary-button" href={`/events/${id}`}>일정 상세로</Link>
   </main>;
 }

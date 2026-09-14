@@ -41,6 +41,8 @@ export type AttendanceRecord = {
   event_id: string;
   member_id: string;
   status: AttendanceStatus;
+  source?: "MANUAL" | "FACE_REVIEW";
+  source_reference_id?: string | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
 };

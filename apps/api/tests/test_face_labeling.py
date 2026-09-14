@@ -226,8 +226,19 @@ def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> N
         assert staged.status_code == 200
         record = session.query(AttendanceRecord).filter_by(event_id=event.id, member_id=member.id).one()
         assert record.source == AttendanceSource.FACE_REVIEW
+        assert record.source_reference_id == recognition.id
         assert record.confirmed_at is None
         assert record.confirmed_by is None
+        rejected = client.put(
+            f"/recognitions/{recognition.id}/candidates/{candidate.id}",
+            headers=admin_headers,
+            json={"review_status": "REJECTED", "member_id": None},
+        )
+        assert rejected.status_code == 200
+        restaged = client.post(f"/recognitions/{recognition.id}/stage-attendance", headers=admin_headers)
+        assert restaged.status_code == 200
+        assert restaged.json()["staged"] == 0
+        assert session.query(AttendanceRecord).filter_by(event_id=event.id, member_id=member.id).one_or_none() is None
     finally:
         app.dependency_overrides.clear()
         session.close()

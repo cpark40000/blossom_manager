@@ -860,6 +860,7 @@ def get_attendance(event_id: str, _: Member = Depends(current_member), session: 
             "member_id": record.member_id,
             "status": record.status.value,
             "source": record.source.value,
+            "source_reference_id": record.source_reference_id,
             "confirmed_by": record.confirmed_by,
             "confirmed_at": record.confirmed_at.isoformat() if record.confirmed_at else None,
         }
@@ -1481,8 +1482,15 @@ def stage_recognized_attendance(
         FaceRecognitionCandidate.review_status == FaceReviewStatus.CONFIRMED,
         FaceRecognitionCandidate.reviewed_member_id.is_not(None),
     )))
-    if not member_ids:
-        raise HTTPException(status_code=422, detail="확인된 참석 후보가 없습니다.")
+    staged_for_this_recognition = list(session.scalars(select(AttendanceRecord).where(
+        AttendanceRecord.event_id == event.id,
+        AttendanceRecord.source == AttendanceSource.FACE_REVIEW,
+        AttendanceRecord.source_reference_id == recognition.id,
+        AttendanceRecord.confirmed_at.is_(None),
+    )))
+    for record in staged_for_this_recognition:
+        if record.member_id not in member_ids:
+            session.delete(record)
     staged = 0
     skipped_confirmed = 0
     for member_id in member_ids:
@@ -1497,6 +1505,7 @@ def stage_recognized_attendance(
             session.add(record)
         record.status = AttendanceStatus.PRESENT
         record.source = AttendanceSource.FACE_REVIEW
+        record.source_reference_id = recognition.id
         record.confirmed_by = None
         record.confirmed_at = None
         staged += 1

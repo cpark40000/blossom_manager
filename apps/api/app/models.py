@@ -186,6 +186,7 @@ class AttendanceRecord(Timestamped, Base):
     member_id: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
     status: Mapped[AttendanceStatus] = mapped_column(Enum(AttendanceStatus), nullable=False)
     source: Mapped[AttendanceSource] = mapped_column(Enum(AttendanceSource), default=AttendanceSource.MANUAL)
+    source_reference_id: Mapped[str | None] = mapped_column(String(36))
     confirmed_by: Mapped[str | None] = mapped_column(ForeignKey("members.id"))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
