@@ -5,7 +5,7 @@ import stat
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -305,7 +305,7 @@ def test_event_photo_recognition_keeps_ambiguous_faces_for_manual_review(monkeyp
     client, session = make_client()
     try:
         admin = add_account(session, "관리자", "admin", SystemRole.ADMIN)
-        add_account(session, "일반 회원", "member", SystemRole.MEMBER)
+        manually_added_member = add_account(session, "일반 회원", "member", SystemRole.MEMBER)
         recognized_member = Member(
             name="인식 회원",
             joined_at=date(2024, 1, 1),
@@ -377,6 +377,55 @@ def test_event_photo_recognition_keeps_ambiguous_faces_for_manual_review(monkeyp
         )
         assert repeated.json()["id"] == payload["id"]
         assert session.query(EventPhotoRecognition).count() == 1
+
+        selected = client.put(
+            f"/recognitions/{payload['id']}/selection",
+            headers=headers(client, "admin"),
+            json={"member_ids": [recognized_member.id, manually_added_member.id]},
+        )
+        assert selected.status_code == 200
+        selected_candidates = selected.json()["candidates"]
+        assert {
+            candidate["reviewed_member_id"]
+            for candidate in selected_candidates
+            if candidate["review_status"] == "CONFIRMED"
+        } == {recognized_member.id, manually_added_member.id}
+        assert any(
+            candidate["is_manual"]
+            and candidate["reviewed_member_id"] == manually_added_member.id
+            for candidate in selected_candidates
+        )
+        staged = client.post(
+            f"/recognitions/{payload['id']}/stage-attendance",
+            headers=headers(client, "admin"),
+        )
+        assert staged.status_code == 200
+        assert set(session.scalars(select(AttendanceRecord.member_id).where(
+            AttendanceRecord.event_id == event.id,
+            AttendanceRecord.source == AttendanceSource.FACE_REVIEW,
+            AttendanceRecord.confirmed_at.is_(None),
+        ))) == {recognized_member.id, manually_added_member.id}
+
+        removed = client.put(
+            f"/recognitions/{payload['id']}/selection",
+            headers=headers(client, "admin"),
+            json={"member_ids": [recognized_member.id]},
+        )
+        assert removed.status_code == 200
+        assert all(
+            not candidate["is_manual"]
+            for candidate in removed.json()["candidates"]
+        )
+        restaged = client.post(
+            f"/recognitions/{payload['id']}/stage-attendance",
+            headers=headers(client, "admin"),
+        )
+        assert restaged.status_code == 200
+        assert set(session.scalars(select(AttendanceRecord.member_id).where(
+            AttendanceRecord.event_id == event.id,
+            AttendanceRecord.source == AttendanceSource.FACE_REVIEW,
+            AttendanceRecord.confirmed_at.is_(None),
+        ))) == {recognized_member.id}
     finally:
         app.dependency_overrides.clear()
         session.close()

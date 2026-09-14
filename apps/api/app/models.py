@@ -335,6 +335,7 @@ class FaceRecognitionCandidate(Timestamped, Base):
     width: Mapped[int] = mapped_column(Integer, nullable=False)
     height: Mapped[int] = mapped_column(Integer, nullable=False)
     detection_confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    is_manual: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     predicted_member_id: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"))
     distance: Mapped[float | None] = mapped_column(Float)
     review_status: Mapped[FaceReviewStatus] = mapped_column(

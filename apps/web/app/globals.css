@@ -231,3 +231,13 @@ nav .active{color:#e11d48;font-weight:700}
 .candidate-review-actions button:last-child{border-color:#e11d48;background:#e11d48;color:#fff}
 .candidate-review-actions button.active{background:#334155;border-color:#334155}
 .candidate-review-actions button.active.reject{background:#94a3b8;border-color:#94a3b8;color:#fff}
+.candidate-member-section{margin-top:16px}
+.candidate-member-section h2{margin:0 0 12px}
+.candidate-member-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px}
+.candidate-member-button{position:relative;display:flex;min-height:48px;align-items:center;justify-content:center;border:1px solid #fda4af;border-radius:12px;background:#fff1f2;color:#be123c;font-weight:800;text-align:center}
+.candidate-member-button>span{padding:10px 22px 10px 10px}
+.candidate-member-button>button{position:absolute;top:-7px;right:-7px;width:24px;height:24px;border:2px solid #fff;border-radius:999px;background:#64748b;color:#fff;font-size:16px;font-weight:800;line-height:18px;box-shadow:0 2px 5px #0f172a26}
+.candidate-member-add{min-height:48px;border:1px dashed #94a3b8;border-radius:12px;background:#f8fafc;color:#475569;font-weight:800}
+.candidate-member-picker{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:12px}
+.candidate-member-picker select{min-width:0;border:1px solid #cbd5e1;border-radius:10px;background:#fff;padding:11px}
+.candidate-member-picker button{border:0;border-radius:10px;background:#e2e8f0;color:#475569;padding:0 14px;font-weight:700}

@@ -289,6 +289,7 @@ class FaceCandidateResponse(BaseModel):
     width: int
     height: int
     detection_confidence: float
+    is_manual: bool
     predicted_member_id: str | None
     distance: float | None
     review_status: FaceReviewStatus
@@ -318,6 +319,16 @@ class FaceCandidateReview(BaseModel):
             raise ValueError("member_id is required when confirming a face")
         if self.review_status != FaceReviewStatus.CONFIRMED and self.member_id is not None:
             raise ValueError("member_id is only allowed when confirming a face")
+        return self
+
+
+class FaceCandidateSelection(BaseModel):
+    member_ids: list[str]
+
+    @model_validator(mode="after")
+    def validate_unique_members(self):
+        if len(self.member_ids) != len(set(self.member_ids)):
+            raise ValueError("member_ids must be unique")
         return self
 
 
