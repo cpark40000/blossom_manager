@@ -85,6 +85,24 @@ def test_admin_can_import_detect_and_label_but_member_cannot(tmp_path, monkeypat
         assert detected.json()["detected"] == 1
         photo = client.get("/face-labeling/photos", headers=admin_headers).json()[0]
         annotation = photo["annotations"][0]
+        manual = client.post(
+            f"/face-labeling/photos/{photo['id']}/annotations",
+            headers=admin_headers,
+            json={"x": 60, "y": 12, "width": 24, "height": 24},
+        )
+        assert manual.status_code == 201
+        assert manual.json()["is_manual"] is True
+        assert client.delete(
+            f"/face-labeling/photos/{photo['id']}/annotations/{annotation['id']}", headers=admin_headers
+        ).status_code == 409
+        assert client.delete(
+            f"/face-labeling/photos/{photo['id']}/annotations/{manual.json()['id']}", headers=admin_headers
+        ).status_code == 204
+        assert client.post(
+            f"/face-labeling/photos/{photo['id']}/annotations",
+            headers=admin_headers,
+            json={"x": 110, "y": 70, "width": 24, "height": 24},
+        ).status_code == 422
         saved = client.put(
             f"/face-labeling/photos/{photo['id']}/annotations/{annotation['id']}",
             headers=admin_headers,

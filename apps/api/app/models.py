@@ -275,6 +275,7 @@ class FaceAnnotation(Timestamped, Base):
     width: Mapped[int] = mapped_column(Integer, nullable=False)
     height: Mapped[int] = mapped_column(Integer, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    is_manual: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     member_id: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"))
     label_status: Mapped[FaceLabelStatus] = mapped_column(
         Enum(FaceLabelStatus), default=FaceLabelStatus.UNLABELED, nullable=False

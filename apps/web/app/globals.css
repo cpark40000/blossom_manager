@@ -173,6 +173,10 @@ nav .active{color:#e11d48;font-weight:700}
 .labeling-navigation button:last-child{justify-self:end}
 .labeling-navigation button:disabled{opacity:.45}
 .labeling-filename{overflow:hidden;margin:0 0 8px;color:#64748b;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.labeling-photo-tools{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.labeling-photo-tools .labeling-filename{flex:1;min-width:0}
+.labeling-photo-tools button{border:1px solid #64748b;border-radius:7px;background:#fff;color:#475569;padding:6px 8px;font-size:10px;font-weight:700;white-space:nowrap}
+.labeling-photo-tools button.active{background:#334155;color:#fff}
 .labeling-image-wrap{position:relative;overflow:hidden;width:100%;border-radius:12px;background:#0f172a}
 .labeling-image-wrap img{display:block;width:100%;height:100%;object-fit:contain}
 .face-box{position:absolute;border:2px solid #e11d48;background:#e11d4826;cursor:pointer}
@@ -186,10 +190,13 @@ nav .active{color:#e11d48;font-weight:700}
 .face-box.rejected{border-color:#94a3b8;background:#64748b26}
 .face-box.rejected span{background:#64748b}
 .face-box.selected{outline:3px solid #facc15;outline-offset:2px}
+.face-box.draft{z-index:5;border-color:#facc15;background:#facc1533;pointer-events:none}
+.face-drawing-layer{position:absolute;z-index:4;inset:0;cursor:crosshair;touch-action:none}
 .face-label-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}
-.face-label-list label{display:grid;gap:5px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;padding:8px;font-size:11px;font-weight:700}
-.face-label-list label.selected{border-color:#facc15;box-shadow:0 0 0 2px #fef08a}
+.face-label-list>div{display:grid;gap:5px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;padding:8px;font-size:11px;font-weight:700}
+.face-label-list>div.selected{border-color:#facc15;box-shadow:0 0 0 2px #fef08a}
 .face-label-list select{min-width:0;width:100%;border:1px solid #cbd5e1;border-radius:7px;background:#fff;padding:7px;font-size:12px}
+.manual-face-delete{justify-self:end;border:0;background:transparent;color:#dc2626;padding:0;font-size:10px;text-decoration:underline}
 .photo-recognition-list{display:grid;gap:7px;margin-top:12px}
 .photo-recognition-list>div{display:flex;align-items:center;justify-content:space-between;border-radius:9px;background:#fff;padding:10px 12px;font-size:12px}
 .photo-recognition-list a,.photo-recognition-list button{border:0;border-radius:7px;background:#334155;color:#fff;padding:7px 10px;text-decoration:none;font-weight:700}

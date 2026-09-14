@@ -22,7 +22,7 @@ from app.face_labeling import DetectedFace, TrainingFaceExample, decode_image, d
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AttendanceSource, AttendanceStatus, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventPhotoRecognition, EventStatus, FaceAnnotation, FaceDatasetPhoto, FaceLabelStatus, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
-from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceCandidateResponse, FaceCandidateReview, FaceDatasetPhotoResponse, FaceModelResponse, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PhotoRecognitionResponse, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationCreate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceCandidateResponse, FaceCandidateReview, FaceDatasetPhotoResponse, FaceModelResponse, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PhotoRecognitionResponse, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
@@ -166,6 +166,7 @@ def write_face_label_backup(session: Session) -> None:
                         "face_index": annotation.face_index,
                         "box": [annotation.x, annotation.y, annotation.width, annotation.height],
                         "confidence": annotation.confidence,
+                        "is_manual": annotation.is_manual,
                         "label_status": annotation.label_status.value,
                         "member_id": annotation.member_id,
                         "member_name": member_names.get(annotation.member_id),
@@ -1159,6 +1160,73 @@ def update_face_annotation(
     except Exception:
         logger.exception("failed to back up face labels")
     return annotation
+
+
+@app.post(
+    "/face-labeling/photos/{photo_id}/annotations",
+    response_model=FaceAnnotationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_manual_face_annotation(
+    photo_id: str,
+    payload: FaceAnnotationCreate,
+    _: Member = Depends(require_roles(SystemRole.ADMIN)),
+    session: Session = Depends(get_session),
+) -> FaceAnnotation:
+    ensure_face_labeling_enabled()
+    photo = session.get(FaceDatasetPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="face dataset photo not found")
+    if payload.x + payload.width > photo.width or payload.y + payload.height > photo.height:
+        raise HTTPException(status_code=422, detail="얼굴 영역이 사진 범위를 벗어났습니다.")
+    last_index = session.scalar(
+        select(FaceAnnotation.face_index)
+        .where(FaceAnnotation.dataset_photo_id == photo.id)
+        .order_by(FaceAnnotation.face_index.desc())
+        .limit(1)
+    )
+    annotation = FaceAnnotation(
+        dataset_photo_id=photo.id,
+        face_index=(last_index + 1) if last_index is not None else 0,
+        x=payload.x,
+        y=payload.y,
+        width=payload.width,
+        height=payload.height,
+        confidence=1.0,
+        is_manual=True,
+    )
+    session.add(annotation)
+    session.query(FaceModelVersion).filter_by(is_active=True).update(
+        {FaceModelVersion.is_active: False}, synchronize_session=False
+    )
+    session.commit()
+    session.refresh(annotation)
+    write_face_label_backup(session)
+    return annotation
+
+
+@app.delete(
+    "/face-labeling/photos/{photo_id}/annotations/{annotation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_manual_face_annotation(
+    photo_id: str,
+    annotation_id: str,
+    _: Member = Depends(require_roles(SystemRole.ADMIN)),
+    session: Session = Depends(get_session),
+) -> None:
+    ensure_face_labeling_enabled()
+    annotation = session.get(FaceAnnotation, annotation_id)
+    if annotation is None or annotation.dataset_photo_id != photo_id:
+        raise HTTPException(status_code=404, detail="face annotation not found")
+    if not annotation.is_manual:
+        raise HTTPException(status_code=409, detail="자동 검출 얼굴은 삭제 대신 제외로 표시해주세요.")
+    session.delete(annotation)
+    session.query(FaceModelVersion).filter_by(is_active=True).update(
+        {FaceModelVersion.is_active: False}, synchronize_session=False
+    )
+    session.commit()
+    write_face_label_backup(session)
 
 
 @app.get("/face-labeling/export")

@@ -217,6 +217,7 @@ class FaceAnnotationResponse(BaseModel):
     width: int
     height: int
     confidence: float
+    is_manual: bool
     member_id: str | None
     label_status: FaceLabelStatus
 
@@ -244,6 +245,13 @@ class FaceAnnotationUpdate(BaseModel):
         if self.label_status != FaceLabelStatus.LABELED and self.member_id is not None:
             raise ValueError("member_id is only allowed for a labeled face")
         return self
+
+
+class FaceAnnotationCreate(BaseModel):
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    width: int = Field(ge=12)
+    height: int = Field(ge=12)
 
 
 class FaceModelResponse(BaseModel):

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { PointerEvent as ReactPointerEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import BottomNav from "../components/BottomNav";
 import { ApiError, apiFetch, apiFetchBlob, Member } from "../lib/api";
@@ -14,6 +14,7 @@ type Annotation = {
   width: number;
   height: number;
   confidence: number;
+  is_manual: boolean;
   member_id: string | null;
   label_status: LabelStatus;
 };
@@ -39,6 +40,8 @@ export default function FaceLabelingPage() {
   const [busy, setBusy] = useState(false);
   const [training, setTraining] = useState(false);
   const [model, setModel] = useState<FaceModel | null>(null);
+  const [drawingMode, setDrawingMode] = useState(false);
+  const [draftBox, setDraftBox] = useState<{ startX: number; startY: number; endX: number; endY: number } | null>(null);
 
   async function load() {
     try {
@@ -147,6 +150,55 @@ export default function FaceLabelingPage() {
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "라벨 백업을 내려받지 못했습니다."); }
   }
 
+  function imagePoint(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!currentPhoto) return { x: 0, y: 0 };
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.round(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * currentPhoto.width),
+      y: Math.round(Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) * currentPhoto.height),
+    };
+  }
+
+  function beginBox(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drawingMode) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = imagePoint(event);
+    setDraftBox({ startX: point.x, startY: point.y, endX: point.x, endY: point.y });
+  }
+
+  function moveBox(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drawingMode || !draftBox) return;
+    const point = imagePoint(event);
+    setDraftBox(current => current && ({ ...current, endX: point.x, endY: point.y }));
+  }
+
+  async function finishBox(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!currentPhoto || !drawingMode || !draftBox) return;
+    const point = imagePoint(event);
+    const x = Math.min(draftBox.startX, point.x);
+    const y = Math.min(draftBox.startY, point.y);
+    const width = Math.abs(point.x - draftBox.startX);
+    const height = Math.abs(point.y - draftBox.startY);
+    setDraftBox(null);
+    if (width < 12 || height < 12) { setMessage("얼굴을 포함하도록 조금 더 크게 드래그해주세요."); return; }
+    try {
+      const created = await apiFetch<Annotation>(`/face-labeling/photos/${currentPhoto.id}/annotations`, {
+        method: "POST", body: JSON.stringify({ x, y, width, height }),
+      });
+      setPhotos(current => current.map(photo => photo.id === currentPhoto.id ? ({ ...photo, annotations: [...photo.annotations, created] }) : photo));
+      setSelectedFaceId(created.id); setDrawingMode(false); setModel(null); setMessage("누락된 얼굴 영역을 추가했습니다. 이름을 선택해주세요.");
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "얼굴 영역을 추가하지 못했습니다."); }
+  }
+
+  async function deleteManualFace(annotation: Annotation) {
+    if (!currentPhoto || !annotation.is_manual) return;
+    try {
+      await apiFetch(`/face-labeling/photos/${currentPhoto.id}/annotations/${annotation.id}`, { method: "DELETE" });
+      setPhotos(current => current.map(photo => photo.id === currentPhoto.id ? ({ ...photo, annotations: photo.annotations.filter(face => face.id !== annotation.id) }) : photo));
+      setSelectedFaceId(null); setModel(null); setMessage("수동으로 추가한 얼굴 영역을 삭제했습니다.");
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "얼굴 영역을 삭제하지 못했습니다."); }
+  }
+
   return <main><header><p>개발 단계 · 관리자 전용</p><h1>얼굴 라벨링</h1></header>
     <section className="card face-labeling-summary">
       <strong>사진 {photos.length}장 · 라벨 {progress.labeled}/{progress.total}개</strong>
@@ -160,7 +212,7 @@ export default function FaceLabelingPage() {
     {message && <p className="notice">{message}</p>}
     {currentPhoto && <>
       <div className="labeling-navigation"><button type="button" disabled={photoIndex === 0} onClick={() => move(-1)}>이전</button><b>{photoIndex + 1} / {photos.length}</b><button type="button" disabled={photoIndex === photos.length - 1} onClick={() => move(1)}>다음</button></div>
-      <p className="labeling-filename">{currentPhoto.source_filename}</p>
+      <div className="labeling-photo-tools"><p className="labeling-filename">{currentPhoto.source_filename}</p><button className={drawingMode ? "active" : ""} type="button" onClick={() => { setDrawingMode(current => !current); setDraftBox(null); }}>{drawingMode ? "추가 취소" : "누락 얼굴 추가"}</button></div>
       {currentPhoto.detection_error && <p className="error">{currentPhoto.detection_error}</p>}
       <div className="labeling-image-wrap" style={{ aspectRatio: `${currentPhoto.width}/${currentPhoto.height}` }}>
         {imageUrl && <img src={imageUrl} alt="라벨링할 단체 사진" />}
@@ -172,11 +224,13 @@ export default function FaceLabelingPage() {
           style={{ left: `${face.x / currentPhoto.width * 100}%`, top: `${face.y / currentPhoto.height * 100}%`, width: `${face.width / currentPhoto.width * 100}%`, height: `${face.height / currentPhoto.height * 100}%` }}
           onClick={() => setSelectedFaceId(face.id)}
         ><span>{index + 1}</span></button>)}
+        {drawingMode && <div className="face-drawing-layer" onPointerDown={beginBox} onPointerMove={moveBox} onPointerUp={finishBox} />}
+        {draftBox && <div className="face-box draft" style={{ left: `${Math.min(draftBox.startX, draftBox.endX) / currentPhoto.width * 100}%`, top: `${Math.min(draftBox.startY, draftBox.endY) / currentPhoto.height * 100}%`, width: `${Math.abs(draftBox.endX - draftBox.startX) / currentPhoto.width * 100}%`, height: `${Math.abs(draftBox.endY - draftBox.startY) / currentPhoto.height * 100}%` }} />}
       </div>
       <div className="face-label-list">{currentPhoto.annotations.map((face, index) => {
         const value = face.member_id ? `member:${face.member_id}` : face.label_status;
         const usedMemberIds = new Set(currentPhoto.annotations.filter(item => item.id !== face.id && item.label_status === "LABELED" && item.member_id).map(item => item.member_id));
-        return <label className={selectedFaceId === face.id ? "selected" : ""} key={face.id} onClick={() => setSelectedFaceId(face.id)}><span>얼굴 {index + 1}</span><select value={value} onChange={event => updateLabel(face, event.target.value)}><option value="UNLABELED">이름 선택</option>{members.map(member => <option disabled={usedMemberIds.has(member.id)} value={`member:${member.id}`} key={member.id}>{member.name}</option>)}<option value="UNKNOWN">미확인</option><option value="IGNORE">제외</option></select></label>;
+        return <div className={selectedFaceId === face.id ? "selected" : ""} key={face.id} onClick={() => setSelectedFaceId(face.id)}><span>얼굴 {index + 1}{face.is_manual ? " · 수동" : ""}</span><select value={value} onChange={event => updateLabel(face, event.target.value)}><option value="UNLABELED">이름 선택</option>{members.map(member => <option disabled={usedMemberIds.has(member.id)} value={`member:${member.id}`} key={member.id}>{member.name}</option>)}<option value="UNKNOWN">미확인</option><option value="IGNORE">제외</option></select>{face.is_manual && <button className="manual-face-delete" type="button" onClick={() => deleteManualFace(face)}>삭제</button>}</div>;
       })}</div>
       {currentPhoto.detection_completed_at && currentPhoto.annotations.length === 0 && <p className="empty">이 사진에서는 얼굴을 찾지 못했습니다.</p>}
     </>}
