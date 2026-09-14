@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ApiError, apiFetch, apiFetchBlob, Event, formatEventDate, Member } from "../../../../lib/api";
 
@@ -28,6 +28,8 @@ type Recognition = {
   error: string | null;
   candidates: Candidate[];
 };
+type DraftBox = { startX: number; startY: number; endX: number; endY: number };
+type ManualBox = { x: number; y: number; width: number; height: number };
 
 const AMBIGUOUS_MEMBER_NAMES = new Set(["김나연", "김나정"]);
 
@@ -37,7 +39,7 @@ function candidateMemberId(candidate: Candidate): string | null {
 }
 
 function FaceCrop({ candidate, imageUrl, imageWidth, imageHeight }: {
-  candidate: Candidate;
+  candidate: Pick<Candidate, "x" | "y" | "width" | "height">;
   imageUrl: string;
   imageWidth: number;
   imageHeight: number;
@@ -64,6 +66,10 @@ export default function RecognitionReviewPage() {
   const [savingSelection, setSavingSelection] = useState(false);
   const [staging, setStaging] = useState(false);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
+  const [drawingMode, setDrawingMode] = useState(false);
+  const [draftBox, setDraftBox] = useState<DraftBox | null>(null);
+  const [pendingManualBox, setPendingManualBox] = useState<ManualBox | null>(null);
+  const [manualMemberId, setManualMemberId] = useState("");
 
   useEffect(() => {
     Promise.all([
@@ -104,6 +110,58 @@ export default function RecognitionReviewPage() {
 
   function focusCandidate(candidateId: string) {
     setSelectedCandidateId(candidateId);
+  }
+
+  function imagePoint(event: ReactPointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.round(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * (recognition?.image_width || 1)),
+      y: Math.round(Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) * (recognition?.image_height || 1)),
+    };
+  }
+
+  function beginManualBox(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drawingMode) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = imagePoint(event);
+    setDraftBox({ startX: point.x, startY: point.y, endX: point.x, endY: point.y });
+  }
+
+  function moveManualBox(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drawingMode || !draftBox) return;
+    const point = imagePoint(event);
+    setDraftBox(current => current && ({ ...current, endX: point.x, endY: point.y }));
+  }
+
+  function finishManualBox(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drawingMode || !draftBox) return;
+    const point = imagePoint(event);
+    const x = Math.min(draftBox.startX, point.x);
+    const y = Math.min(draftBox.startY, point.y);
+    const width = Math.abs(point.x - draftBox.startX);
+    const height = Math.abs(point.y - draftBox.startY);
+    setDraftBox(null);
+    if (width < 12 || height < 12) { setMessage("얼굴을 포함하도록 조금 더 크게 드래그해주세요."); return; }
+    setPendingManualBox({ x, y, width, height });
+    setManualMemberId("");
+    setDrawingMode(false);
+  }
+
+  async function createManualCandidate() {
+    if (!recognition || !pendingManualBox || !manualMemberId || savingSelection) return;
+    setSavingSelection(true); setMessage("");
+    try {
+      const created = await apiFetch<Candidate>(`/recognitions/${recognition.id}/candidates`, {
+        method: "POST",
+        body: JSON.stringify({ ...pendingManualBox, member_id: manualMemberId }),
+      });
+      setRecognition(current => current && ({ ...current, candidates: [...current.candidates, created] }));
+      setSelectedMemberIds(current => current.includes(manualMemberId) ? current : [...current, manualMemberId]);
+      setSelectedCandidateId(created.id);
+      setPendingManualBox(null);
+      setManualMemberId("");
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "수동 얼굴을 추가하지 못했습니다."); }
+    finally { setSavingSelection(false); }
   }
 
   async function reviewCandidate(candidate: Candidate, memberId: string | null) {
@@ -161,6 +219,8 @@ export default function RecognitionReviewPage() {
   const imageWidth = recognition.image_width || 1;
   const imageHeight = recognition.image_height || 1;
   const detectedCandidates = recognition.candidates.filter(candidate => !candidate.is_manual);
+  const manualFaceCandidates = recognition.candidates.filter(candidate => candidate.is_manual && candidate.width > 0 && candidate.height > 0);
+  const boxedCandidates = recognition.candidates.filter(candidate => !candidate.is_manual || (candidate.width > 0 && candidate.height > 0));
   const recognizedCandidates = detectedCandidates.filter(candidate => {
     const member = memberById[candidateMemberId(candidate) ?? ""];
     return member && !AMBIGUOUS_MEMBER_NAMES.has(member.name);
@@ -171,24 +231,29 @@ export default function RecognitionReviewPage() {
   });
   const manualCandidates = recognition.candidates.filter(candidate => candidate.is_manual && candidateMemberId(candidate));
   const automaticallyRecognizedCount = detectedCandidates.filter(candidate => candidate.predicted_member_id).length;
-  const faceNumberById = Object.fromEntries(detectedCandidates.map((candidate, index) => [candidate.id, index + 1]));
+  const faceNumberById = Object.fromEntries(boxedCandidates.map((candidate, index) => [candidate.id, index + 1]));
   return <main><header><h1>참석 후보 검토</h1></header>
-    <section className="card recognition-summary"><strong>{formatEventDate(event.start_at)} · {event.title}</strong><p>감지된 얼굴 {detectedCandidates.length}명 · 자동 인식 {automaticallyRecognizedCount}명</p><p>이름 확인 필요 {needsReviewCandidates.length}명 · 최종 참석 후보 {selectedMemberIds.length}명</p><p>참석 인원을 확인하고 확정 해주세요.</p></section>
+    <section className="card recognition-summary"><strong>{formatEventDate(event.start_at)} · {event.title}</strong><p>감지된 얼굴 {detectedCandidates.length}명 · 자동 인식 {automaticallyRecognizedCount}명{manualFaceCandidates.length > 0 ? ` · 수동 선택 ${manualFaceCandidates.length}명` : ""}</p><p>이름 확인 필요 {needsReviewCandidates.length}명 · 최종 참석 후보 {selectedMemberIds.length}명</p><p>참석 인원을 확인하고 확정 해주세요.</p></section>
+    <div className="manual-face-tools"><button type="button" className={drawingMode ? "active" : ""} disabled={savingSelection || Boolean(pendingManualBox)} onClick={() => { setDrawingMode(current => !current); setDraftBox(null); setMessage(""); }}>{drawingMode ? "선택 취소" : "+ 미인식 얼굴 직접 선택"}</button>{drawingMode && <small>사진에서 누락된 얼굴을 네모로 드래그해주세요.</small>}</div>
     <div className="recognition-legend"><span>● 이름 인식</span><span>● 이름 확인 필요</span></div>
     <div className="recognition-image-wrap" style={{ aspectRatio: `${imageWidth}/${imageHeight}` }}>
       {imageUrl && <img src={imageUrl} alt="출석 후보 검토 사진" />}
-      {detectedCandidates.map(candidate => {
+      {boxedCandidates.map(candidate => {
         const member = memberById[candidateMemberId(candidate) ?? ""];
-        const needsReview = !member || AMBIGUOUS_MEMBER_NAMES.has(member.name);
+        const needsReview = !candidate.is_manual && (!member || AMBIGUOUS_MEMBER_NAMES.has(member.name));
         const faceNumber = faceNumberById[candidate.id];
-        return <button className={`recognition-face-box ${needsReview ? "needs-review" : "recognized"} ${selectedCandidateId === candidate.id ? "selected" : ""}`} type="button" key={candidate.id} aria-label={`${faceNumber}번 ${member?.name ?? "이름 확인 필요"} 얼굴`} onClick={() => focusCandidate(candidate.id)} style={{
+        return <button className={`recognition-face-box ${candidate.is_manual ? "manual" : needsReview ? "needs-review" : "recognized"} ${selectedCandidateId === candidate.id ? "selected" : ""}`} type="button" key={candidate.id} aria-label={`${faceNumber}번 ${member?.name ?? "이름 확인 필요"} 얼굴`} onClick={() => focusCandidate(candidate.id)} style={{
           left: `${candidate.x / imageWidth * 100}%`,
           top: `${candidate.y / imageHeight * 100}%`,
           width: `${candidate.width / imageWidth * 100}%`,
           height: `${candidate.height / imageHeight * 100}%`,
-        }}><span>{faceNumber}{needsReview ? "?" : ""}</span>{selectedCandidateId === candidate.id && <em>{member?.name ?? "이름 확인 필요"}</em>}</button>;
+        }}><span>{faceNumber}</span>{selectedCandidateId === candidate.id && <em>{member?.name ?? "이름 확인 필요"}</em>}</button>;
       })}
+      {drawingMode && <div className="recognition-drawing-layer" onPointerDown={beginManualBox} onPointerMove={moveManualBox} onPointerUp={finishManualBox} />}
+      {draftBox && <div className="recognition-manual-draft" style={{ left: `${Math.min(draftBox.startX, draftBox.endX) / imageWidth * 100}%`, top: `${Math.min(draftBox.startY, draftBox.endY) / imageHeight * 100}%`, width: `${Math.abs(draftBox.endX - draftBox.startX) / imageWidth * 100}%`, height: `${Math.abs(draftBox.endY - draftBox.startY) / imageHeight * 100}%` }} />}
     </div>
+
+    {pendingManualBox && <section className="card manual-face-confirm"><FaceCrop candidate={pendingManualBox} imageUrl={imageUrl} imageWidth={imageWidth} imageHeight={imageHeight} /><div><strong>선택한 얼굴의 회원</strong><select aria-label="수동 선택 얼굴 회원" value={manualMemberId} disabled={savingSelection} onChange={change => setManualMemberId(change.target.value)}><option value="">회원 선택</option>{availableMembers.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}</select></div><button type="button" disabled={!manualMemberId || savingSelection} onClick={createManualCandidate}>{savingSelection ? "저장 중…" : "추가"}</button><button type="button" className="secondary" disabled={savingSelection} onClick={() => { setPendingManualBox(null); setManualMemberId(""); }}>취소</button></section>}
 
     <section className="recognition-result-section"><h2>인식된 회원 <small>{recognizedCandidates.length}명</small></h2><div className="recognition-face-grid">{recognizedCandidates.map(candidate => {
       const member = memberById[candidateMemberId(candidate) ?? ""];
@@ -202,7 +267,7 @@ export default function RecognitionReviewPage() {
 
     {manualCandidates.length > 0 && <section className="recognition-result-section"><h2>직접 추가한 회원 <small>{manualCandidates.length}명</small></h2><div className="candidate-member-grid">{manualCandidates.map(candidate => {
       const memberId = candidateMemberId(candidate)!;
-      return <div className="candidate-member-button" key={candidate.id}><span>{memberById[memberId]?.name ?? "알 수 없는 회원"}</span><button type="button" aria-label={`${memberById[memberId]?.name ?? "회원"} 삭제`} disabled={savingSelection} onClick={() => updateSelection(selectedMemberIds.filter(id => id !== memberId))}>×</button></div>;
+      return <div className="candidate-member-button" key={candidate.id}><span>{faceNumberById[candidate.id] ? `${faceNumberById[candidate.id]}. ` : ""}{memberById[memberId]?.name ?? "알 수 없는 회원"}</span><button type="button" aria-label={`${memberById[memberId]?.name ?? "회원"} 삭제`} disabled={savingSelection} onClick={() => updateSelection(selectedMemberIds.filter(id => id !== memberId))}>×</button></div>;
     })}</div></section>}
 
     <section className="candidate-member-section"><h2>최종 참석자 <small>{selectedMemberIds.length}명</small></h2><div className="candidate-member-grid">{selectedMemberIds.map(memberId => <div className="candidate-member-button" key={memberId}><span>{memberById[memberId]?.name ?? "알 수 없는 회원"}</span><button type="button" aria-label={`${memberById[memberId]?.name ?? "회원"} 삭제`} disabled={savingSelection} onClick={() => updateSelection(selectedMemberIds.filter(id => id !== memberId))}>×</button></div>)}<button className="candidate-member-add" type="button" disabled={savingSelection || availableMembers.length === 0} onClick={() => setAddingMember(current => !current)}>+ 회원 추가</button></div>

@@ -221,15 +221,29 @@ nav .active{color:#e11d48;font-weight:700}
 .recognition-image-wrap{position:relative;overflow:hidden;width:100%;margin-top:14px;border-radius:12px;background:#0f172a}
 .recognition-image-wrap img{display:block;width:100%;height:100%;object-fit:contain}
 .recognition-summary p{margin:8px 0 0}
+.manual-face-tools{display:flex;align-items:center;gap:8px;margin-top:12px}
+.manual-face-tools button{border:1px dashed #64748b;border-radius:8px;background:#fff;color:#475569;padding:7px 10px;font-size:10px;font-weight:800}
+.manual-face-tools button.active{border-style:solid;background:#334155;color:#fff}
+.manual-face-tools small{color:#64748b;font-size:9px}
 .recognition-legend{display:flex;justify-content:flex-end;gap:10px;margin:11px 2px -8px;color:#16a34a;font-size:9px;font-weight:800}
 .recognition-legend span:last-child{color:#d97706}
 .recognition-face-box{position:absolute;z-index:2;border:1px solid;border-radius:3px;background:transparent;padding:0;box-shadow:none}
 .recognition-face-box.recognized{border-color:#22c55ecc}
 .recognition-face-box.needs-review{border-color:#f59e0bcc}
+.recognition-face-box.manual{border-color:#2563ebcc}
 .recognition-face-box.selected{z-index:4;border:2px solid #2563eb;box-shadow:0 0 0 1px #fff}
-.recognition-face-box span{position:absolute;top:1px;left:1px;display:flex;min-width:13px;height:13px;align-items:center;justify-content:center;border-radius:999px;background:#16a34ae6;color:#fff;padding:0 3px;font-size:7px;font-weight:800;line-height:13px;white-space:nowrap}
+.recognition-face-box span{position:absolute;right:-6px;bottom:-6px;display:flex;min-width:13px;height:13px;align-items:center;justify-content:center;border:1px solid #fff;border-radius:999px;background:#16a34ae6;color:#fff;padding:0 3px;font-size:7px;font-weight:800;line-height:11px;white-space:nowrap}
 .recognition-face-box.needs-review span{background:#d97706e6}
+.recognition-face-box.manual span{background:#2563ebe6}
 .recognition-face-box em{position:absolute;bottom:-18px;left:50%;z-index:5;max-width:90px;transform:translateX(-50%);overflow:hidden;border-radius:4px;background:#2563eb;color:#fff;padding:2px 5px;font-size:8px;font-style:normal;font-weight:800;line-height:13px;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 1px 3px #0f172a55}
+.recognition-drawing-layer{position:absolute;z-index:6;inset:0;cursor:crosshair;touch-action:none}
+.recognition-manual-draft{position:absolute;z-index:7;border:2px dashed #2563eb;background:#2563eb22;pointer-events:none}
+.manual-face-confirm{display:grid;grid-template-columns:48px minmax(0,1fr) auto auto;align-items:end;gap:7px;margin-top:10px;padding:10px}
+.manual-face-confirm .recognition-face-crop{width:48px;height:48px}
+.manual-face-confirm>div:nth-child(2){display:grid;gap:5px;min-width:0}
+.manual-face-confirm select{min-width:0;width:100%;border:1px solid #cbd5e1;border-radius:7px;background:#fff;padding:7px;font-size:11px}
+.manual-face-confirm>button{height:31px;border:0;border-radius:7px;background:#e11d48;color:#fff;padding:0 9px;font-size:10px;font-weight:800}
+.manual-face-confirm>button.secondary{background:#e2e8f0;color:#475569}
 .recognition-result-section{margin-top:18px}
 .recognition-result-section h2,.candidate-member-section h2{display:flex;align-items:baseline;gap:6px;margin:0 0 10px}
 .recognition-result-section h2 small,.candidate-member-section h2 small{color:#64748b;font-size:11px}

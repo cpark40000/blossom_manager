@@ -433,6 +433,76 @@ def test_event_photo_recognition_keeps_ambiguous_faces_for_manual_review(monkeyp
         session.close()
 
 
+def test_admin_can_add_a_missed_face_to_recognition() -> None:
+    client, session = make_client()
+    try:
+        admin = add_account(session, "관리자", "admin", SystemRole.ADMIN)
+        member = add_account(session, "회원", "member", SystemRole.MEMBER)
+        event = Event(
+            title="지난 훈련",
+            event_type=EventType.TRAINING,
+            start_at=datetime.now(timezone.utc) - timedelta(days=2),
+            end_at=datetime.now(timezone.utc) - timedelta(days=2) + timedelta(hours=2),
+            is_official_attendance=True,
+            created_by=admin.id,
+        )
+        session.add(event); session.flush()
+        photo = EventPhoto(event_id=event.id, storage_key="event/group.jpg", uploaded_by=admin.id)
+        model = FaceModelVersion(
+            algorithm="LBPH",
+            status=FaceModelStatus.READY,
+            artifact_filename="model.yml",
+            member_count=1,
+            training_face_count=3,
+            distance_threshold=75,
+            metrics_json="{}",
+            is_active=True,
+            created_by=admin.id,
+        )
+        session.add_all([photo, model]); session.flush()
+        recognition = EventPhotoRecognition(
+            event_photo_id=photo.id,
+            model_version_id=model.id,
+            status=FaceRecognitionStatus.READY,
+            image_width=120,
+            image_height=80,
+            created_by=admin.id,
+        )
+        session.add(recognition); session.commit()
+        payload = {"x": 20, "y": 15, "width": 30, "height": 35, "member_id": member.id}
+
+        assert client.post(
+            f"/recognitions/{recognition.id}/candidates",
+            headers=headers(client, "member"),
+            json=payload,
+        ).status_code == 403
+        created = client.post(
+            f"/recognitions/{recognition.id}/candidates",
+            headers=headers(client, "admin"),
+            json=payload,
+        )
+        assert created.status_code == 200
+        assert created.json()["is_manual"] is True
+        assert created.json()["review_status"] == "CONFIRMED"
+        assert created.json()["reviewed_member_id"] == member.id
+        assert {key: created.json()[key] for key in ("x", "y", "width", "height")} == {
+            "x": 20, "y": 15, "width": 30, "height": 35,
+        }
+        assert client.post(
+            f"/recognitions/{recognition.id}/candidates",
+            headers=headers(client, "admin"),
+            json=payload,
+        ).status_code == 409
+        assert client.post(
+            f"/recognitions/{recognition.id}/candidates",
+            headers=headers(client, "admin"),
+            json={**payload, "member_id": admin.id, "x": 110, "width": 20},
+        ).status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
 def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> None:
     client, session = make_client()
     try:

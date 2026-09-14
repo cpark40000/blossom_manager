@@ -322,6 +322,14 @@ class FaceCandidateReview(BaseModel):
         return self
 
 
+class ManualFaceCandidateCreate(BaseModel):
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    member_id: str
+
+
 class FaceCandidateSelection(BaseModel):
     member_ids: list[str]
 

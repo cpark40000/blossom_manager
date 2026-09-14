@@ -24,7 +24,7 @@ from app.face_labeling import DetectedFace, FaceEmbeddingExample, create_sface_r
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AttendanceSource, AttendanceStatus, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventPhotoRecognition, EventStatus, FaceAnnotation, FaceDatasetPhoto, FaceLabelStatus, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
-from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationCreate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceCandidateResponse, FaceCandidateReview, FaceCandidateSelection, FaceDatasetPhotoResponse, FaceLabelSuggestionBatchResponse, FaceLabelSuggestionResponse, FaceModelResponse, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PhotoRecognitionResponse, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationCreate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceCandidateResponse, FaceCandidateReview, FaceCandidateSelection, FaceDatasetPhotoResponse, FaceLabelSuggestionBatchResponse, FaceLabelSuggestionResponse, FaceModelResponse, LoginRequest, ManualFaceCandidateCreate, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PhotoRecognitionResponse, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
@@ -1624,6 +1624,61 @@ def review_face_candidate(
     candidate.reviewed_member_id = payload.member_id
     candidate.reviewed_by = actor.id
     candidate.reviewed_at = datetime.now(timezone.utc)
+    session.commit()
+    session.refresh(candidate)
+    return candidate
+
+
+@app.post(
+    "/recognitions/{recognition_id}/candidates",
+    response_model=FaceCandidateResponse,
+)
+def create_manual_face_candidate(
+    recognition_id: str,
+    payload: ManualFaceCandidateCreate,
+    actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> FaceRecognitionCandidate:
+    recognition = session.get(EventPhotoRecognition, recognition_id)
+    if recognition is None:
+        raise HTTPException(status_code=404, detail="recognition not found")
+    if recognition.status != FaceRecognitionStatus.READY:
+        raise HTTPException(status_code=409, detail="완료된 얼굴 인식 결과에만 얼굴을 추가할 수 있습니다.")
+    if recognition.image_width is None or recognition.image_height is None:
+        raise HTTPException(status_code=409, detail="사진 크기 정보를 확인할 수 없습니다.")
+    if payload.x + payload.width > recognition.image_width or payload.y + payload.height > recognition.image_height:
+        raise HTTPException(status_code=422, detail="얼굴 영역이 사진 범위를 벗어났습니다.")
+    member = session.get(Member, payload.member_id)
+    if member is None or member.status not in (MemberStatus.ACTIVE, MemberStatus.RESTING):
+        raise HTTPException(status_code=409, detail="활동 또는 휴식 중인 회원만 출석 후보로 추가할 수 있습니다.")
+    candidates = list(session.scalars(
+        select(FaceRecognitionCandidate)
+        .where(FaceRecognitionCandidate.recognition_id == recognition.id)
+        .order_by(FaceRecognitionCandidate.face_index)
+    ))
+    if any(
+        candidate.review_status != FaceReviewStatus.REJECTED
+        and (candidate.reviewed_member_id or candidate.predicted_member_id) == member.id
+        for candidate in candidates
+    ):
+        raise HTTPException(status_code=409, detail="이미 참석 후보에 포함된 회원입니다.")
+    candidate = FaceRecognitionCandidate(
+        recognition_id=recognition.id,
+        face_index=max((item.face_index for item in candidates), default=-1) + 1,
+        x=payload.x,
+        y=payload.y,
+        width=payload.width,
+        height=payload.height,
+        detection_confidence=1.0,
+        is_manual=True,
+        predicted_member_id=None,
+        distance=None,
+        review_status=FaceReviewStatus.CONFIRMED,
+        reviewed_member_id=member.id,
+        reviewed_by=actor.id,
+        reviewed_at=datetime.now(timezone.utc),
+    )
+    session.add(candidate)
     session.commit()
     session.refresh(candidate)
     return candidate
