@@ -36,11 +36,16 @@ type LabelSuggestionBatch = {
 };
 type ModelValidation = {
   validation_samples: number;
+  known_validation_samples?: number;
+  unknown_validation_samples?: number;
   top1_accuracy: number | null;
   precision: number | null;
   recall: number | null;
+  accepted_samples?: number;
+  rejected_samples?: number;
   per_member_top1_accuracy?: Record<string, number>;
   confusions?: { actual_member_id: string; predicted_member_id: string; count: number }[];
+  accepted_confusions?: { actual_member_id: string; predicted_member_id: string; count: number }[];
 };
 
 export default function FaceLabelingPage() {
@@ -166,7 +171,10 @@ export default function FaceLabelingPage() {
     const confusions = (modelQuality.confusions ?? []).slice(0, 5).map(item =>
       `${names[item.actual_member_id] ?? item.actual_member_id} → ${names[item.predicted_member_id] ?? item.predicted_member_id} ${item.count}회`
     );
-    return { weakest, confusions };
+    const acceptedConfusions = (modelQuality.accepted_confusions ?? []).map(item =>
+      `${names[item.actual_member_id] ?? item.actual_member_id} → ${names[item.predicted_member_id] ?? item.predicted_member_id} ${item.count}회`
+    );
+    return { weakest, confusions, acceptedConfusions };
   }, [members, modelQuality]);
   const modelQualityIsGood = Boolean(
     modelQuality?.validation_samples
@@ -358,7 +366,7 @@ export default function FaceLabelingPage() {
       <div className="face-model-status"><span>{model ? `활성 모델: ${modelAlgorithmLabel} · ${model.member_count}명 · 얼굴 ${model.training_face_count}개` : `이름 라벨 ${progress.named}개 · 학습 가능 ${trainingReadyCount}명`}</span><button className="small-button" type="button" disabled={training || trainingReadyCount < 2} onClick={trainModel}>{training ? "학습 중…" : model ? "다시 학습" : progress.labeled < progress.total ? "중간 모델 학습" : "최종 모델 학습"}</button></div>
       {!model && progress.labeled < progress.total && <p className="training-hint">미지정 얼굴이 남아 있습니다. 중간 모델은 시험할 수 있지만 최종 사용 전에는 모든 얼굴을 처리하고 다시 학습해주세요.</p>}
       {modelQuality && <p className={`model-quality${modelQualityIsGood ? "" : " warning"}`}>{modelQuality.validation_samples ? `분리 검증 ${modelQuality.validation_samples}건 · 1순위 정확도 ${Math.round((modelQuality.top1_accuracy ?? 0) * 100)}% · 추천 정밀도 ${Math.round((modelQuality.precision ?? 0) * 100)}% · 재현율 ${Math.round((modelQuality.recall ?? 0) * 100)}%${modelQualityIsGood ? " · 사용 권장" : " · 라벨 재점검 권장"}` : "검증 가능 표본이 부족해 보수적인 추천 기준을 적용했습니다. 회원별 얼굴을 4개 이상 확보해주세요."}</p>}
-      {modelDiagnostics && (modelDiagnostics.weakest.length > 0 || modelDiagnostics.confusions.length > 0) && <details className="model-diagnostics"><summary>회원별 인식 점검</summary>{modelDiagnostics.weakest.length > 0 && <p><b>낮은 정확도</b> · {modelDiagnostics.weakest.join(", ")}</p>}{modelDiagnostics.confusions.length > 0 && <p><b>주요 혼동</b> · {modelDiagnostics.confusions.join(", ")}</p>}</details>}
+      {modelDiagnostics && (modelDiagnostics.weakest.length > 0 || modelDiagnostics.confusions.length > 0) && <details className="model-diagnostics"><summary>회원별 인식 점검</summary>{modelDiagnostics.acceptedConfusions.length > 0 && <p><b>신뢰 기준을 통과한 오추천</b> · {modelDiagnostics.acceptedConfusions.join(", ")}</p>}{modelDiagnostics.weakest.length > 0 && <p><b>낮은 정확도</b> · {modelDiagnostics.weakest.join(", ")}</p>}{modelDiagnostics.confusions.length > 0 && <p><b>전체 1순위 혼동</b> · {modelDiagnostics.confusions.join(", ")}</p>}</details>}
       <details className="label-coverage"><summary>회원별 표본 · 학습 가능 {trainingReadyCount}명 · 검증 가능 {validationReadyCount}명</summary><div>{coverage.map(({ member, count }) => <span className={count >= 4 ? "validated" : count >= 3 ? "ready" : ""} key={member.id}>{member.name} {count}개</span>)}</div></details>
       <button className="label-backup-button" type="button" onClick={downloadBackup}>라벨 백업 내려받기</button>
     </section>

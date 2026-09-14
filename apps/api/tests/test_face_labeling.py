@@ -187,11 +187,33 @@ def test_sface_model_compares_classifiers_with_separated_embeddings(tmp_path) ->
     assert metadata["validation"]["top1_accuracy"] == 1.0
     assert metadata["validation"]["precision"] == 1.0
     assert "recommended_margin" in metadata["validation"]
+    assert metadata["validation"]["accepted_confusions"] == []
     assert set(metadata["classifier_comparison"]) == {
         "SFACE_CENTROID",
         "SFACE_NEAREST_SAMPLE",
         "SFACE_TOP3_SAMPLE_MEAN",
     }
+
+
+def test_sface_model_uses_underrepresented_members_as_open_set_negatives(tmp_path) -> None:
+    examples = []
+    for index in range(4):
+        examples.extend([
+            FaceEmbeddingExample("member-a", f"a-{index}", np.asarray([1.0, 0.0], dtype=np.float32)),
+            FaceEmbeddingExample("member-b", f"b-{index}", np.asarray([0.0, 1.0], dtype=np.float32)),
+        ])
+    ambiguous = np.asarray([1.0, 1.0], dtype=np.float32)
+    ambiguous /= np.linalg.norm(ambiguous)
+    examples.extend([
+        FaceEmbeddingExample("member-with-too-few-labels", "unknown-1", ambiguous),
+        FaceEmbeddingExample("member-with-too-few-labels", "unknown-2", ambiguous),
+    ])
+
+    _, metadata = train_sface_model(examples, tmp_path, "open-set-model")
+
+    assert metadata["validation"]["unknown_validation_samples"] == 2
+    assert metadata["validation"]["precision"] == 1.0
+    assert metadata["validation"]["accepted_confusions"] == []
 
 
 def test_sface_predictor_uses_selected_sample_classifier(tmp_path, monkeypatch) -> None:
@@ -277,6 +299,87 @@ def test_sface_predictor_rejects_ambiguous_top_two_match(tmp_path, monkeypatch) 
         distance_threshold=1.0,
     )[0]
     assert prediction[1] is None
+
+
+def test_event_photo_recognition_keeps_ambiguous_faces_for_manual_review(monkeypatch) -> None:
+    client, session = make_client()
+    try:
+        admin = add_account(session, "관리자", "admin", SystemRole.ADMIN)
+        add_account(session, "일반 회원", "member", SystemRole.MEMBER)
+        recognized_member = Member(
+            name="인식 회원",
+            joined_at=date(2024, 1, 1),
+            system_role=SystemRole.MEMBER,
+        )
+        session.add(recognized_member)
+        event = Event(
+            title="얼굴 인식 점검",
+            event_type=EventType.TRAINING,
+            start_at=datetime.now(timezone.utc) - timedelta(days=1),
+            end_at=datetime.now(timezone.utc) - timedelta(days=1) + timedelta(hours=2),
+            is_official_attendance=True,
+            created_by=admin.id,
+        )
+        session.add(event)
+        session.flush()
+        photo = EventPhoto(event_id=event.id, storage_key="test/group.jpg", uploaded_by=admin.id)
+        model = FaceModelVersion(
+            algorithm="SFACE_CENTROID",
+            status=FaceModelStatus.READY,
+            artifact_filename="active.sface.json",
+            member_count=2,
+            training_face_count=8,
+            distance_threshold=0.5,
+            metrics_json="{}",
+            is_active=True,
+            created_by=admin.id,
+        )
+        session.add_all([photo, model])
+        session.commit()
+
+        encoded = cv2.imencode(".jpg", np.zeros((80, 120, 3), dtype=np.uint8))[1].tobytes()
+
+        class MemoryStorage:
+            def read(self, _key):
+                return encoded
+
+        faces = [
+            DetectedFace(10, 10, 24, 24, 0.99),
+            DetectedFace(50, 10, 24, 24, 0.98),
+        ]
+        monkeypatch.setattr(main, "photo_storage", lambda: MemoryStorage())
+        monkeypatch.setattr(main, "detect_faces_in_image", lambda *_: faces)
+        monkeypatch.setattr(
+            main,
+            "predict_sface_faces",
+            lambda _image, detected, *_: [
+                (detected[0], recognized_member.id, 0.1),
+                (detected[1], None, 0.2),
+            ],
+        )
+
+        assert client.post(
+            f"/photos/{photo.id}/recognitions", headers=headers(client, "member")
+        ).status_code == 403
+        response = client.post(
+            f"/photos/{photo.id}/recognitions", headers=headers(client, "admin")
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["status"] == "READY"
+        assert [candidate["predicted_member_id"] for candidate in payload["candidates"]] == [
+            recognized_member.id,
+            None,
+        ]
+        assert all(candidate["review_status"] == "PENDING" for candidate in payload["candidates"])
+        repeated = client.post(
+            f"/photos/{photo.id}/recognitions", headers=headers(client, "admin")
+        )
+        assert repeated.json()["id"] == payload["id"]
+        assert session.query(EventPhotoRecognition).count() == 1
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
 
 
 def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> None:

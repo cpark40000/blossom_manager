@@ -236,7 +236,10 @@ def _predict_sample_mean(
 def _summarize_sface_results(
     results: list[tuple[str, str, float, float]], validation_members: list[str], evaluation: str
 ) -> dict[str, object]:
+    validation_member_ids = set(validation_members)
+    known_results = [result for result in results if result[0] in validation_member_ids]
     best = None
+    safest = None
     distance_thresholds = sorted({distance for _, _, distance, _ in results})
     margin_thresholds = sorted({0.0, *(margin for _, _, _, margin in results)})
     for threshold in distance_thresholds:
@@ -249,7 +252,7 @@ def _summarize_sface_results(
             true_positive = sum(actual == predicted for actual, predicted in accepted)
             false_positive = sum(actual != predicted for actual, predicted in accepted)
             precision = true_positive / (true_positive + false_positive) if accepted else 1.0
-            recall = true_positive / len(results)
+            recall = true_positive / len(known_results)
             beta_squared = 0.25
             score = (
                 (1 + beta_squared) * precision * recall / (beta_squared * precision + recall)
@@ -258,8 +261,18 @@ def _summarize_sface_results(
             candidate = (score, precision, recall, margin_threshold, -threshold)
             if best is None or candidate > best[0]:
                 best = (candidate, threshold, margin_threshold, precision, recall)
+            if false_positive == 0 and true_positive > 0:
+                safe_candidate = (recall, margin_threshold, -threshold)
+                if safest is None or safe_candidate > safest[0]:
+                    safest = (safe_candidate, threshold, margin_threshold, precision, recall)
     assert best is not None
-    _, threshold, margin_threshold, precision, recall = best
+    selected = safest if safest is not None else best
+    _, threshold, margin_threshold, precision, recall = selected
+    accepted_results = [
+        (actual, predicted)
+        for actual, predicted, distance, margin in results
+        if distance <= threshold and margin >= margin_threshold
+    ]
     per_member_accuracy = {}
     for member_id in validation_members:
         member_results = [
@@ -273,31 +286,51 @@ def _summarize_sface_results(
         if actual != predicted:
             key = (actual, predicted)
             confusion_counts[key] = confusion_counts.get(key, 0) + 1
-    return {
-        "validation_samples": len(results),
-        "top1_accuracy": sum(actual == predicted for actual, predicted, _, _ in results) / len(results),
-        "precision": precision,
-        "recall": recall,
-        "recommended_threshold": round(float(threshold), 6),
-        "recommended_margin": round(float(margin_threshold), 6),
-        "evaluation": evaluation,
-        "per_member_top1_accuracy": per_member_accuracy,
-        "confusions": [
+    accepted_confusion_counts: dict[tuple[str, str], int] = {}
+    for actual, predicted in accepted_results:
+        if actual != predicted:
+            key = (actual, predicted)
+            accepted_confusion_counts[key] = accepted_confusion_counts.get(key, 0) + 1
+
+    def confusion_summary(counts: dict[tuple[str, str], int]) -> list[dict[str, object]]:
+        return [
             {
                 "actual_member_id": actual,
                 "predicted_member_id": predicted,
                 "count": count,
             }
             for (actual, predicted), count in sorted(
-                confusion_counts.items(), key=lambda item: (-item[1], item[0])
+                counts.items(), key=lambda item: (-item[1], item[0])
             )
-        ],
+        ]
+
+    return {
+        "validation_samples": len(results),
+        "known_validation_samples": len(known_results),
+        "unknown_validation_samples": len(results) - len(known_results),
+        "accepted_samples": len(accepted_results),
+        "rejected_samples": len(results) - len(accepted_results),
+        "top1_accuracy": (
+            sum(actual == predicted for actual, predicted, _, _ in known_results)
+            / len(known_results)
+        ),
+        "precision": precision,
+        "recall": recall,
+        "recommended_threshold": round(float(threshold), 6),
+        "recommended_margin": round(float(margin_threshold), 6),
+        "evaluation": evaluation,
+        "per_member_top1_accuracy": per_member_accuracy,
+        "confusions": confusion_summary(confusion_counts),
+        "accepted_confusions": confusion_summary(accepted_confusion_counts),
     }
 
 
 def _calibrate_sface(
-    examples: list[FaceEmbeddingExample], algorithm: str = "SFACE_CENTROID"
+    examples: list[FaceEmbeddingExample],
+    algorithm: str = "SFACE_CENTROID",
+    rejection_examples: list[FaceEmbeddingExample] | None = None,
 ) -> dict[str, object]:
+    rejection_examples = rejection_examples or []
     by_member: dict[str, list[FaceEmbeddingExample]] = {}
     for example in examples:
         by_member.setdefault(example.member_id, []).append(example)
@@ -305,11 +338,16 @@ def _calibrate_sface(
     if len(validation_members) < 2:
         return {
             "validation_samples": 0,
+            "known_validation_samples": 0,
+            "unknown_validation_samples": 0,
+            "accepted_samples": 0,
+            "rejected_samples": 0,
             "top1_accuracy": None,
             "precision": None,
             "recall": None,
             "recommended_threshold": 0.32,
             "recommended_margin": 0.04,
+            "accepted_confusions": [],
             "note": "회원별 4개 이상 라벨이 2명 이상 필요해 보수적 기본 임계값을 사용했습니다.",
         }
     fold_count = min(5, max(len(by_member[member_id]) for member_id in validation_members))
@@ -325,6 +363,7 @@ def _calibrate_sface(
                 training.extend(item for item in ordered if item is not holdout)
             else:
                 training.extend(ordered)
+        holdouts.extend(rejection_examples[fold::fold_count])
         centroids = _embedding_centroids(training)
         samples = _embedding_samples(training)
         for holdout in holdouts:
@@ -343,7 +382,7 @@ def _calibrate_sface(
     return _summarize_sface_results(
         results,
         validation_members,
-        f"repeated per-member holdout, {descriptions[algorithm]}, F0.5 distance and margin thresholds",
+        f"repeated per-member holdout with open-set negatives, {descriptions[algorithm]}, zero-error-first distance and margin thresholds",
     )
 
 
@@ -371,8 +410,9 @@ def train_sface_model(
     if len(eligible_members) < 2:
         raise ValueError("최소 2명, 회원별 3개 이상의 얼굴 라벨이 필요합니다.")
     training_examples = [example for example in examples if example.member_id in eligible_members]
+    rejection_examples = [example for example in examples if example.member_id not in eligible_members]
     classifier_comparison = {
-        algorithm: _calibrate_sface(training_examples, algorithm)
+        algorithm: _calibrate_sface(training_examples, algorithm, rejection_examples)
         for algorithm in (
             "SFACE_CENTROID",
             "SFACE_NEAREST_SAMPLE",

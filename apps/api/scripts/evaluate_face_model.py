@@ -72,6 +72,7 @@ def main() -> None:
     validation = dict(metrics["validation"])
     per_member_accuracy = validation.pop("per_member_top1_accuracy", {})
     confusions = validation.pop("confusions", [])
+    accepted_confusions = validation.pop("accepted_confusions", [])
     report = {
         "algorithm": metrics["algorithm"],
         "eligible_member_count": len(counts),
@@ -82,6 +83,8 @@ def main() -> None:
                 key: result[key]
                 for key in (
                     "validation_samples",
+                    "known_validation_samples",
+                    "unknown_validation_samples",
                     "top1_accuracy",
                     "precision",
                     "recall",
@@ -104,6 +107,14 @@ def main() -> None:
                 "count": item["count"],
             }
             for item in confusions[:10]
+        ],
+        "accepted_confusions": [
+            {
+                "actual": names.get(item["actual_member_id"], item["actual_member_id"]),
+                "predicted": names.get(item["predicted_member_id"], item["predicted_member_id"]),
+                "count": item["count"],
+            }
+            for item in accepted_confusions
         ],
         "eligible_members": {
             names.get(member_id, member_id): count
