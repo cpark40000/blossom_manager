@@ -14,3 +14,8 @@ dist/
 build/
 apps/api/uploads/
 apps/api/blossom.db
+.DS_Store
+
+# Local face-labeling source photos and generated detector assets
+블라썸 출석사진/
+services/face-recognition/models/

@@ -4,7 +4,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import Boolean, Date, DateTime, Enum, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, Date, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -72,6 +72,13 @@ class DutyType(StrEnum):
 class AwardType(StrEnum):
     SINGLE = "SINGLE"
     CO_WINNER = "CO_WINNER"
+
+
+class FaceLabelStatus(StrEnum):
+    UNLABELED = "UNLABELED"
+    LABELED = "LABELED"
+    UNKNOWN = "UNKNOWN"
+    IGNORE = "IGNORE"
 
 
 def uuid_string() -> str:
@@ -224,3 +231,37 @@ class EventPhoto(Timestamped, Base):
     event_id: Mapped[str] = mapped_column(ForeignKey("events.id"), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
     uploaded_by: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+
+
+class FaceDatasetPhoto(Timestamped, Base):
+    __tablename__ = "face_dataset_photos"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    source_filename: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    detection_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    detection_error: Mapped[str | None] = mapped_column(Text)
+
+
+class FaceAnnotation(Timestamped, Base):
+    __tablename__ = "face_annotations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    dataset_photo_id: Mapped[str] = mapped_column(
+        ForeignKey("face_dataset_photos.id", ondelete="CASCADE"), nullable=False
+    )
+    face_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    x: Mapped[int] = mapped_column(Integer, nullable=False)
+    y: Mapped[int] = mapped_column(Integer, nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    member_id: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"))
+    label_status: Mapped[FaceLabelStatus] = mapped_column(
+        Enum(FaceLabelStatus), default=FaceLabelStatus.UNLABELED, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("dataset_photo_id", "face_index", name="uq_face_annotation_photo_index"),
+    )

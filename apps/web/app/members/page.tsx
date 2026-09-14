@@ -248,6 +248,7 @@ export default function MembersPage() {
         </div>;
       })}
     </details>}
+    {role === "ADMIN" && <section className="face-labeling-entry"><h2>개발 도구</h2><Link className="button" href="/face-labeling">단체 사진 얼굴 라벨링</Link><p className="muted">관리자만 접근할 수 있으며 라벨 결과가 출석에 자동 반영되지는 않습니다.</p></section>}
     <section><h2>회원 {currentMembers.length}명</h2><div className="member-list">{currentMembers.map(member => {
       const position = activePosition[member.id];
       const fixedRole = member.system_role === "ADMIN" ? "관리자" : position === "DIRECTOR" || position === "COACH" ? positionLabels[position] : null;

@@ -78,6 +78,19 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   return response.json() as Promise<T>;
 }
 
+export async function apiFetchBlob(path: string): Promise<Blob> {
+  const token = getToken();
+  const headers = new Headers();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(`${apiBaseUrl()}${path}`, { headers, cache: "no-store" });
+  if (response.status === 401) clearToken();
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body?.detail ?? "사진을 불러오지 못했습니다.");
+  }
+  return response.blob();
+}
+
 export function formatEventDate(value: string): string {
   return new Intl.DateTimeFormat("ko-KR", {
     timeZone: "Asia/Seoul",

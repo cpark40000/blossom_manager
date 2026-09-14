@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.models import AttendanceStatus, DutyType, EventStatus, EventType, MemberStatus, Position, SystemRole
+from app.models import AttendanceStatus, DutyType, EventStatus, EventType, FaceLabelStatus, MemberStatus, Position, SystemRole
 
 
 class LoginRequest(BaseModel):
@@ -207,6 +207,43 @@ class EventPhotoResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class FaceAnnotationResponse(BaseModel):
+    id: str
+    face_index: int
+    x: int
+    y: int
+    width: int
+    height: int
+    confidence: float
+    member_id: str | None
+    label_status: FaceLabelStatus
+
+    model_config = {"from_attributes": True}
+
+
+class FaceDatasetPhotoResponse(BaseModel):
+    id: str
+    source_filename: str
+    width: int
+    height: int
+    detection_completed_at: datetime | None
+    detection_error: str | None
+    annotations: list[FaceAnnotationResponse] = Field(default_factory=list)
+
+
+class FaceAnnotationUpdate(BaseModel):
+    member_id: str | None = None
+    label_status: FaceLabelStatus
+
+    @model_validator(mode="after")
+    def validate_member_label(self):
+        if self.label_status == FaceLabelStatus.LABELED and self.member_id is None:
+            raise ValueError("member_id is required for a labeled face")
+        if self.label_status != FaceLabelStatus.LABELED and self.member_id is not None:
+            raise ValueError("member_id is only allowed for a labeled face")
+        return self
 
 
 class AttendanceItem(BaseModel):

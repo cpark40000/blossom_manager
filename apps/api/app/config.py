@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 DEVELOPMENT_AUTH_SECRET = "development-only-change-me-before-deployment-2026"
 
@@ -37,3 +38,30 @@ def max_photo_bytes() -> int:
 
 def club_timezone() -> str:
     return os.getenv("CLUB_TIMEZONE", "Asia/Seoul")
+
+
+def face_labeling_enabled() -> bool:
+    configured = os.getenv("FACE_LABELING_ENABLED")
+    if configured is not None:
+        return configured.lower() in {"1", "true", "yes", "on"}
+    return os.getenv("APP_ENV", "development") != "production"
+
+
+def face_dataset_path() -> Path:
+    configured = os.getenv("FACE_DATASET_PATH")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return (Path(__file__).resolve().parents[3] / "블라썸 출석사진").resolve()
+
+
+def face_detector_model_path() -> Path:
+    configured = os.getenv("FACE_DETECTOR_MODEL_PATH")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return (
+        Path(__file__).resolve().parents[3]
+        / "services"
+        / "face-recognition"
+        / "models"
+        / "face_detection_yunet_2023mar.onnx"
+    ).resolve()

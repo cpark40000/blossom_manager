@@ -6,6 +6,7 @@ import logging
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import cv2
 import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,11 +17,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.config import club_timezone, cors_origin_regex, cors_origins, max_photo_bytes
+from app.config import club_timezone, cors_origin_regex, cors_origins, face_dataset_path, face_detector_model_path, face_labeling_enabled, max_photo_bytes
+from app.face_labeling import detect_faces, image_dimensions, list_source_photos, resolve_source_photo
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
-from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
-from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventStatus, FaceAnnotation, FaceDatasetPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceDatasetPhotoResponse, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
@@ -94,6 +96,28 @@ def require_roles(*roles: SystemRole):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="insufficient permission")
         return member
     return dependency
+
+
+def ensure_face_labeling_enabled() -> None:
+    if not face_labeling_enabled():
+        raise HTTPException(status_code=404, detail="face labeling is disabled")
+
+
+def face_dataset_photo_response(session: Session, photo: FaceDatasetPhoto) -> FaceDatasetPhotoResponse:
+    annotations = list(session.scalars(
+        select(FaceAnnotation)
+        .where(FaceAnnotation.dataset_photo_id == photo.id)
+        .order_by(FaceAnnotation.face_index)
+    ))
+    return FaceDatasetPhotoResponse(
+        id=photo.id,
+        source_filename=photo.source_filename,
+        width=photo.width,
+        height=photo.height,
+        detection_completed_at=photo.detection_completed_at,
+        detection_error=photo.detection_error,
+        annotations=[FaceAnnotationResponse.model_validate(item) for item in annotations],
+    )
 
 
 @app.get("/dashboard")
@@ -895,6 +919,122 @@ def get_photo_content(photo_id: str, _: Member = Depends(require_roles(SystemRol
     if url is None:
         raise HTTPException(status_code=404, detail="photo content not found")
     return RedirectResponse(url, status_code=307)
+
+
+@app.post("/face-labeling/import")
+def import_face_dataset(
+    _: Member = Depends(require_roles(SystemRole.ADMIN)), session: Session = Depends(get_session)
+) -> dict[str, int]:
+    ensure_face_labeling_enabled()
+    try:
+        paths = list_source_photos(face_dataset_path())
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    existing_names = set(session.scalars(select(FaceDatasetPhoto.source_filename)))
+    imported = 0
+    failed = 0
+    for path in paths:
+        if path.name in existing_names:
+            continue
+        try:
+            width, height = image_dimensions(path)
+        except ValueError:
+            failed += 1
+            continue
+        session.add(FaceDatasetPhoto(source_filename=path.name, width=width, height=height))
+        imported += 1
+    session.commit()
+    return {"found": len(paths), "imported": imported, "failed": failed}
+
+
+@app.get("/face-labeling/photos", response_model=list[FaceDatasetPhotoResponse])
+def list_face_dataset(
+    _: Member = Depends(require_roles(SystemRole.ADMIN)), session: Session = Depends(get_session)
+) -> list[FaceDatasetPhotoResponse]:
+    ensure_face_labeling_enabled()
+    photos = list(session.scalars(select(FaceDatasetPhoto).order_by(FaceDatasetPhoto.source_filename)))
+    return [face_dataset_photo_response(session, photo) for photo in photos]
+
+
+@app.get("/face-labeling/photos/{photo_id}/content")
+def get_face_dataset_photo(
+    photo_id: str,
+    _: Member = Depends(require_roles(SystemRole.ADMIN)),
+    session: Session = Depends(get_session),
+):
+    ensure_face_labeling_enabled()
+    photo = session.get(FaceDatasetPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="face dataset photo not found")
+    try:
+        path = resolve_source_photo(face_dataset_path(), photo.source_filename)
+    except (FileNotFoundError, ValueError) as error:
+        raise HTTPException(status_code=404, detail="face dataset photo content not found") from error
+    return FileResponse(path)
+
+
+@app.post("/face-labeling/detect-all")
+def detect_all_dataset_faces(
+    _: Member = Depends(require_roles(SystemRole.ADMIN)), session: Session = Depends(get_session)
+) -> dict[str, int]:
+    ensure_face_labeling_enabled()
+    photos = list(session.scalars(select(FaceDatasetPhoto).order_by(FaceDatasetPhoto.source_filename)))
+    processed = 0
+    skipped = 0
+    failed = 0
+    detected = 0
+    for photo in photos:
+        if photo.detection_completed_at is not None:
+            skipped += 1
+            continue
+        try:
+            path = resolve_source_photo(face_dataset_path(), photo.source_filename)
+            faces = detect_faces(path, face_detector_model_path())
+            for index, face in enumerate(faces):
+                session.add(FaceAnnotation(
+                    dataset_photo_id=photo.id,
+                    face_index=index,
+                    x=face.x,
+                    y=face.y,
+                    width=face.width,
+                    height=face.height,
+                    confidence=face.confidence,
+                ))
+            photo.detection_completed_at = datetime.now(timezone.utc)
+            photo.detection_error = None
+            detected += len(faces)
+            processed += 1
+        except (FileNotFoundError, ValueError, cv2.error) as error:
+            photo.detection_error = str(error)
+            failed += 1
+        session.commit()
+    return {"processed": processed, "skipped": skipped, "failed": failed, "detected": detected}
+
+
+@app.put(
+    "/face-labeling/photos/{photo_id}/annotations/{annotation_id}",
+    response_model=FaceAnnotationResponse,
+)
+def update_face_annotation(
+    photo_id: str,
+    annotation_id: str,
+    payload: FaceAnnotationUpdate,
+    _: Member = Depends(require_roles(SystemRole.ADMIN)),
+    session: Session = Depends(get_session),
+) -> FaceAnnotation:
+    ensure_face_labeling_enabled()
+    annotation = session.get(FaceAnnotation, annotation_id)
+    if annotation is None or annotation.dataset_photo_id != photo_id:
+        raise HTTPException(status_code=404, detail="face annotation not found")
+    if payload.member_id is not None:
+        member = session.get(Member, payload.member_id)
+        if member is None or member.status in (MemberStatus.INACTIVE, MemberStatus.LEFT):
+            raise HTTPException(status_code=409, detail="active member not found")
+    annotation.member_id = payload.member_id
+    annotation.label_status = payload.label_status
+    session.commit()
+    session.refresh(annotation)
+    return annotation
 
 
 @app.get("/statistics/attendance")
