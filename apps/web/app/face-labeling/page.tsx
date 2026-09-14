@@ -100,6 +100,21 @@ export default function FaceLabelingPage() {
     }
     return members.map(member => ({ member, count: counts[member.id] || 0 })).sort((a, b) => a.count - b.count || a.member.name.localeCompare(b.member.name, "ko"));
   }, [members, photos]);
+  const quickMemberIds = useMemo(() => Array.from(new Set([
+    ...recentMemberIds,
+    ...[...coverage].sort((a, b) => b.count - a.count || a.member.name.localeCompare(b.member.name, "ko")).map(item => item.member.id),
+  ])).slice(0, 8), [coverage, recentMemberIds]);
+  const selectedFace = currentPhoto?.annotations.find(face => face.id === selectedFaceId);
+  const selectedQuickMembers = useMemo(() => {
+    if (!currentPhoto || !selectedFace) return [];
+    const usedMemberIds = new Set(currentPhoto.annotations
+      .filter(face => face.id !== selectedFace.id && face.label_status === "LABELED" && face.member_id)
+      .map(face => face.member_id));
+    return quickMemberIds
+      .map(id => members.find(member => member.id === id))
+      .filter((member): member is Member => member !== undefined)
+      .filter(member => !usedMemberIds.has(member.id));
+  }, [currentPhoto, members, quickMemberIds, selectedFace]);
   const modelQuality = useMemo(() => {
     if (!model) return null;
     try { return JSON.parse(model.metrics_json).validation as { validation_samples: number; top1_accuracy: number | null; precision: number | null; recall: number | null }; }
@@ -231,6 +246,26 @@ export default function FaceLabelingPage() {
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "얼굴 영역을 삭제하지 못했습니다."); }
   }
 
+  useEffect(() => {
+    function handleShortcut(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (!selectedFace || target?.matches("input, select, textarea")) return;
+      const memberIndex = Number(event.key) - 1;
+      if (memberIndex >= 0 && memberIndex < selectedQuickMembers.length) {
+        event.preventDefault();
+        updateLabel(selectedFace, `member:${selectedQuickMembers[memberIndex].id}`);
+      } else if (event.key.toLowerCase() === "u") {
+        event.preventDefault();
+        updateLabel(selectedFace, "UNKNOWN");
+      } else if (event.key.toLowerCase() === "x") {
+        event.preventDefault();
+        updateLabel(selectedFace, "IGNORE");
+      }
+    }
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [selectedFace, selectedQuickMembers]);
+
   return <main><header><p>개발 단계 · 관리자 전용</p><h1>얼굴 라벨링</h1></header>
     <section className="card face-labeling-summary">
       <strong>사진 {photos.length}장 · 라벨 {progress.labeled}/{progress.total}개</strong>
@@ -260,16 +295,7 @@ export default function FaceLabelingPage() {
         {drawingMode && <div className="face-drawing-layer" onPointerDown={beginBox} onPointerMove={moveBox} onPointerUp={finishBox} />}
         {draftBox && <div className="face-box draft" style={{ left: `${Math.min(draftBox.startX, draftBox.endX) / currentPhoto.width * 100}%`, top: `${Math.min(draftBox.startY, draftBox.endY) / currentPhoto.height * 100}%`, width: `${Math.abs(draftBox.endX - draftBox.startX) / currentPhoto.width * 100}%`, height: `${Math.abs(draftBox.endY - draftBox.startY) / currentPhoto.height * 100}%` }} />}
       </div>
-      {selectedFaceId && (() => {
-        const selectedFace = currentPhoto.annotations.find(face => face.id === selectedFaceId);
-        if (!selectedFace) return null;
-        const usedMemberIds = new Set(currentPhoto.annotations.filter(face => face.id !== selectedFace.id && face.label_status === "LABELED" && face.member_id).map(face => face.member_id));
-        const recentMembers = recentMemberIds
-          .map(id => members.find(member => member.id === id))
-          .filter((member): member is Member => member !== undefined)
-          .filter(member => !usedMemberIds.has(member.id));
-        return <div className="quick-face-labels"><b>선택한 얼굴 빠른 지정</b><div>{recentMembers.map(member => <button type="button" key={member.id} onClick={() => updateLabel(selectedFace, `member:${member.id}`)}>{member.name}</button>)}<button type="button" onClick={() => updateLabel(selectedFace, "UNKNOWN")}>미확인</button><button type="button" onClick={() => updateLabel(selectedFace, "IGNORE")}>제외</button></div></div>;
-      })()}
+      {selectedFace && <div className="quick-face-labels"><b>선택한 얼굴 빠른 지정 · 숫자키 1~8</b><div>{selectedQuickMembers.map((member, index) => <button type="button" key={member.id} onClick={() => updateLabel(selectedFace, `member:${member.id}`)}><kbd>{index + 1}</kbd>{member.name}</button>)}<button type="button" onClick={() => updateLabel(selectedFace, "UNKNOWN")}><kbd>U</kbd>미확인</button><button type="button" onClick={() => updateLabel(selectedFace, "IGNORE")}><kbd>X</kbd>제외</button></div></div>}
       <div className="face-label-list">{currentPhoto.annotations.map((face, index) => {
         const value = face.member_id ? `member:${face.member_id}` : face.label_status;
         const usedMemberIds = new Set(currentPhoto.annotations.filter(item => item.id !== face.id && item.label_status === "LABELED" && item.member_id).map(item => item.member_id));
