@@ -67,6 +67,19 @@ def face_detector_model_path() -> Path:
     ).resolve()
 
 
+def face_recognizer_model_path() -> Path:
+    configured = os.getenv("FACE_RECOGNIZER_MODEL_PATH")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return (
+        Path(__file__).resolve().parents[3]
+        / "services"
+        / "face-recognition"
+        / "models"
+        / "face_recognition_sface_2021dec.onnx"
+    ).resolve()
+
+
 def face_model_artifact_path() -> Path:
     configured = os.getenv("FACE_MODEL_ARTIFACT_PATH")
     if configured:

@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from app import main
 from app.database import Base
-from app.face_labeling import DetectedFace, TrainingFaceExample, predict_lbph_faces, resolve_source_photo, train_lbph_model
+from app.face_labeling import DetectedFace, FaceEmbeddingExample, TrainingFaceExample, predict_lbph_faces, resolve_source_photo, train_lbph_model, train_sface_centroid_model
 from app.main import app, get_session
 from app.models import Account, AttendanceRecord, AttendanceSource, Event, EventPhoto, EventPhotoRecognition, EventType, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, SystemRole
 from app.security import hash_password
@@ -138,6 +138,25 @@ def test_lbph_model_artifacts_can_predict_training_identity(tmp_path) -> None:
     assert metadata["training_face_count"] == 8
     assert metadata["validation"]["validation_samples"] > 0
     assert prediction[1] == "member-a"
+
+
+def test_sface_centroid_model_calibrates_with_separated_embeddings(tmp_path) -> None:
+    examples = []
+    for index in range(4):
+        first = np.asarray([1.0, 0.01 * index], dtype=np.float32)
+        first /= np.linalg.norm(first)
+        second = np.asarray([0.01 * index, 1.0], dtype=np.float32)
+        second /= np.linalg.norm(second)
+        examples.extend([
+            FaceEmbeddingExample("member-a", f"a-{index}", first),
+            FaceEmbeddingExample("member-b", f"b-{index}", second),
+        ])
+    filename, metadata = train_sface_centroid_model(examples, tmp_path, "sface-model")
+    assert filename.endswith(".sface.json")
+    assert (tmp_path / filename).is_file()
+    assert metadata["training_face_count"] == 8
+    assert metadata["validation"]["top1_accuracy"] == 1.0
+    assert metadata["validation"]["precision"] == 1.0
 
 
 def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> None:

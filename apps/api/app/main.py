@@ -17,8 +17,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.config import club_timezone, cors_origin_regex, cors_origins, face_dataset_path, face_detector_model_path, face_label_backup_path, face_labeling_enabled, face_model_artifact_path, max_photo_bytes
-from app.face_labeling import DetectedFace, TrainingFaceExample, decode_image, detect_faces, detect_faces_in_image, image_dimensions, list_source_photos, normalized_face_crop, predict_lbph_faces, resolve_source_photo, train_lbph_model
+from app.config import club_timezone, cors_origin_regex, cors_origins, face_dataset_path, face_detector_model_path, face_label_backup_path, face_labeling_enabled, face_model_artifact_path, face_recognizer_model_path, max_photo_bytes
+from app.face_labeling import DetectedFace, FaceEmbeddingExample, create_sface_recognizer, decode_image, detect_faces, detect_faces_in_image, image_dimensions, list_source_photos, match_detected_face, predict_lbph_faces, predict_sface_faces, resolve_source_photo, sface_embedding, train_sface_centroid_model
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AttendanceSource, AttendanceStatus, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventPhotoRecognition, EventStatus, FaceAnnotation, FaceDatasetPhoto, FaceLabelStatus, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
@@ -1259,28 +1259,32 @@ def train_face_model(
         )
     ).all()
     image_cache: dict[str, object] = {}
+    detection_cache: dict[str, list[DetectedFace]] = {}
     examples = []
+    recognizer = create_sface_recognizer(face_recognizer_model_path())
     for annotation, photo in rows:
         if photo.id not in image_cache:
             path = resolve_source_photo(face_dataset_path(), photo.source_filename)
             image_cache[photo.id] = cv2.imread(str(path))
+            detection_cache[photo.id] = detect_faces(path, face_detector_model_path())
         image = image_cache[photo.id]
         if image is None:
             continue
-        face = DetectedFace(
+        annotation_face = DetectedFace(
             annotation.x, annotation.y, annotation.width, annotation.height, annotation.confidence
         )
-        examples.append(TrainingFaceExample(
+        face = match_detected_face(annotation_face, detection_cache[photo.id])
+        examples.append(FaceEmbeddingExample(
             member_id=annotation.member_id,
             photo_id=photo.id,
-            image=normalized_face_crop(image, face),
+            embedding=sface_embedding(image, face, face_recognizer_model_path(), recognizer),
         ))
     model = FaceModelVersion(
-        algorithm="LBPH",
+        algorithm="SFACE_CENTROID",
         status=FaceModelStatus.TRAINING,
         member_count=0,
         training_face_count=0,
-        distance_threshold=75.0,
+        distance_threshold=0.32,
         metrics_json="{}",
         is_active=False,
         created_by=actor.id,
@@ -1288,7 +1292,9 @@ def train_face_model(
     session.add(model)
     session.flush()
     try:
-        artifact_filename, metrics = train_lbph_model(examples, face_model_artifact_path(), model.id)
+        artifact_filename, metrics = train_sface_centroid_model(
+            examples, face_model_artifact_path(), model.id
+        )
     except (FileNotFoundError, ValueError, cv2.error) as error:
         session.rollback()
         raise HTTPException(status_code=409, detail=str(error)) from error
@@ -1358,9 +1364,19 @@ def recognize_event_photo(
         image = decode_image(photo_storage().read(photo.storage_key))
         recognition.image_height, recognition.image_width = image.shape[:2]
         faces = detect_faces_in_image(image, face_detector_model_path())
-        predictions = predict_lbph_faces(
-            image, faces, face_model_artifact_path(), model.artifact_filename, model.distance_threshold
-        )
+        if model.algorithm == "SFACE_CENTROID":
+            predictions = predict_sface_faces(
+                image,
+                faces,
+                face_recognizer_model_path(),
+                face_model_artifact_path(),
+                model.artifact_filename,
+                model.distance_threshold,
+            )
+        else:
+            predictions = predict_lbph_faces(
+                image, faces, face_model_artifact_path(), model.artifact_filename, model.distance_threshold
+            )
         for index, (face, member_id, distance) in enumerate(predictions):
             session.add(FaceRecognitionCandidate(
                 recognition_id=recognition.id,

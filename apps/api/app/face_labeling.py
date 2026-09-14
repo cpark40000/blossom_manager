@@ -17,6 +17,7 @@ class DetectedFace:
     width: int
     height: int
     confidence: float
+    landmarks: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,13 @@ class TrainingFaceExample:
     member_id: str
     photo_id: str
     image: np.ndarray
+
+
+@dataclass(frozen=True)
+class FaceEmbeddingExample:
+    member_id: str
+    photo_id: str
+    embedding: np.ndarray
 
 
 def list_source_photos(dataset_path: Path) -> list[Path]:
@@ -103,6 +111,7 @@ def detect_faces_in_image(
                 width=width,
                 height=height,
                 confidence=float(row[-1]),
+                landmarks=tuple(float(value) for value in row[4:14]),
             )
         )
     return sorted(faces, key=lambda face: (face.y, face.x))
@@ -122,6 +131,190 @@ def normalized_face_crop(image: np.ndarray, face: DetectedFace, size: int = 128)
     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
     resized = cv2.resize(gray, (size, size), interpolation=cv2.INTER_AREA)
     return cv2.equalizeHist(resized)
+
+
+def _color_face_crop(image: np.ndarray, face: DetectedFace, size: int = 112) -> np.ndarray:
+    image_height, image_width = image.shape[:2]
+    padding_x = int(face.width * 0.18)
+    padding_y = int(face.height * 0.18)
+    left = max(0, face.x - padding_x)
+    top = max(0, face.y - padding_y)
+    right = min(image_width, face.x + face.width + padding_x)
+    bottom = min(image_height, face.y + face.height + padding_y)
+    crop = image[top:bottom, left:right]
+    if crop.size == 0:
+        raise ValueError("face crop is empty")
+    return cv2.resize(crop, (size, size), interpolation=cv2.INTER_AREA)
+
+
+def create_sface_recognizer(model_path: Path):
+    if not model_path.is_file():
+        raise FileNotFoundError(
+            "SFace recognition model is missing. Run scripts/setup_face_detector.sh from apps/api."
+        )
+    return cv2.FaceRecognizerSF.create(str(model_path), "")
+
+
+def sface_embedding(image: np.ndarray, face: DetectedFace, model_path: Path, recognizer=None) -> np.ndarray:
+    recognizer = recognizer or create_sface_recognizer(model_path)
+    if face.landmarks is not None and len(face.landmarks) == 10:
+        row = np.asarray(
+            [face.x, face.y, face.width, face.height, *face.landmarks, face.confidence],
+            dtype=np.float32,
+        )
+        aligned = recognizer.alignCrop(image, row)
+    else:
+        aligned = _color_face_crop(image, face)
+    feature = np.asarray(recognizer.feature(aligned), dtype=np.float32).reshape(-1)
+    norm = float(np.linalg.norm(feature))
+    if norm == 0:
+        raise ValueError("face embedding has zero length")
+    return feature / norm
+
+
+def match_detected_face(annotation_face: DetectedFace, detected_faces: list[DetectedFace]) -> DetectedFace:
+    def iou(candidate: DetectedFace) -> float:
+        left = max(annotation_face.x, candidate.x)
+        top = max(annotation_face.y, candidate.y)
+        right = min(annotation_face.x + annotation_face.width, candidate.x + candidate.width)
+        bottom = min(annotation_face.y + annotation_face.height, candidate.y + candidate.height)
+        intersection = max(0, right - left) * max(0, bottom - top)
+        union = annotation_face.width * annotation_face.height + candidate.width * candidate.height - intersection
+        return intersection / union if union else 0.0
+
+    matched = max(detected_faces, key=iou, default=None)
+    return matched if matched is not None and iou(matched) >= 0.65 else annotation_face
+
+
+def _embedding_centroids(examples: list[FaceEmbeddingExample]) -> dict[str, np.ndarray]:
+    grouped: dict[str, list[np.ndarray]] = {}
+    for example in examples:
+        grouped.setdefault(example.member_id, []).append(example.embedding)
+    centroids = {}
+    for member_id, embeddings in grouped.items():
+        centroid = np.mean(np.stack(embeddings), axis=0)
+        centroids[member_id] = centroid / np.linalg.norm(centroid)
+    return centroids
+
+
+def _predict_centroid(embedding: np.ndarray, centroids: dict[str, np.ndarray]) -> tuple[str, float]:
+    member_id, similarity = max(
+        ((member_id, float(np.dot(embedding, centroid))) for member_id, centroid in centroids.items()),
+        key=lambda item: item[1],
+    )
+    return member_id, 1.0 - similarity
+
+
+def _calibrate_sface(examples: list[FaceEmbeddingExample]) -> dict[str, object]:
+    by_member: dict[str, list[FaceEmbeddingExample]] = {}
+    for example in examples:
+        by_member.setdefault(example.member_id, []).append(example)
+    validation_members = sorted(member_id for member_id, items in by_member.items() if len(items) >= 4)
+    if len(validation_members) < 2:
+        return {
+            "validation_samples": 0,
+            "top1_accuracy": None,
+            "precision": None,
+            "recall": None,
+            "recommended_threshold": 0.32,
+            "note": "회원별 4개 이상 라벨이 2명 이상 필요해 보수적 기본 임계값을 사용했습니다.",
+        }
+    fold_count = min(5, max(len(by_member[member_id]) for member_id in validation_members))
+    results: list[tuple[bool, float]] = []
+    for fold in range(fold_count):
+        holdouts: list[FaceEmbeddingExample] = []
+        training: list[FaceEmbeddingExample] = []
+        for member_id, items in by_member.items():
+            ordered = sorted(items, key=lambda item: item.photo_id)
+            if member_id in validation_members:
+                holdout = ordered[fold % len(ordered)]
+                holdouts.append(holdout)
+                training.extend(item for item in ordered if item is not holdout)
+            else:
+                training.extend(ordered)
+        centroids = _embedding_centroids(training)
+        for holdout in holdouts:
+            predicted_member_id, distance = _predict_centroid(holdout.embedding, centroids)
+            results.append((predicted_member_id == holdout.member_id, distance))
+    best = None
+    for threshold in sorted({distance for _, distance in results}):
+        true_positive = sum(correct and distance <= threshold for correct, distance in results)
+        false_positive = sum((not correct) and distance <= threshold for correct, distance in results)
+        precision = true_positive / (true_positive + false_positive) if true_positive + false_positive else 1.0
+        recall = true_positive / len(results)
+        beta_squared = 0.25
+        score = (
+            (1 + beta_squared) * precision * recall / (beta_squared * precision + recall)
+            if precision + recall else 0.0
+        )
+        candidate = (score, precision, recall, -threshold)
+        if best is None or candidate > best[0]:
+            best = (candidate, threshold, precision, recall)
+    assert best is not None
+    _, threshold, precision, recall = best
+    return {
+        "validation_samples": len(results),
+        "top1_accuracy": sum(correct for correct, _ in results) / len(results),
+        "precision": precision,
+        "recall": recall,
+        "recommended_threshold": round(float(threshold), 6),
+        "evaluation": "repeated per-member holdout, cosine centroid, F0.5 threshold",
+    }
+
+
+def train_sface_centroid_model(
+    examples: list[FaceEmbeddingExample], artifact_directory: Path, model_id: str
+) -> tuple[str, dict[str, object]]:
+    counts: dict[str, int] = {}
+    for example in examples:
+        counts[example.member_id] = counts.get(example.member_id, 0) + 1
+    eligible_members = sorted(member_id for member_id, count in counts.items() if count >= 3)
+    if len(eligible_members) < 2:
+        raise ValueError("최소 2명, 회원별 3개 이상의 얼굴 라벨이 필요합니다.")
+    training_examples = [example for example in examples if example.member_id in eligible_members]
+    validation = _calibrate_sface(training_examples)
+    centroids = _embedding_centroids(training_examples)
+    metadata = {
+        "algorithm": "SFACE_CENTROID",
+        "member_face_counts": {member_id: counts[member_id] for member_id in eligible_members},
+        "training_face_count": len(training_examples),
+        "validation": validation,
+    }
+    artifact_directory.mkdir(parents=True, exist_ok=True)
+    artifact_filename = f"{model_id}.sface.json"
+    artifact = {
+        **metadata,
+        "centroids": {member_id: centroid.tolist() for member_id, centroid in centroids.items()},
+    }
+    (artifact_directory / artifact_filename).write_text(
+        json.dumps(artifact, ensure_ascii=False, sort_keys=True), encoding="utf-8"
+    )
+    return artifact_filename, metadata
+
+
+def predict_sface_faces(
+    image: np.ndarray,
+    faces: list[DetectedFace],
+    recognizer_model_path: Path,
+    artifact_directory: Path,
+    artifact_filename: str,
+    distance_threshold: float,
+) -> list[tuple[DetectedFace, str | None, float]]:
+    artifact_path = artifact_directory / artifact_filename
+    if not artifact_path.is_file():
+        raise FileNotFoundError("face recognition model artifact is missing")
+    artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+    centroids = {
+        member_id: np.asarray(values, dtype=np.float32)
+        for member_id, values in artifact["centroids"].items()
+    }
+    recognizer = create_sface_recognizer(recognizer_model_path)
+    predictions = []
+    for face in faces:
+        embedding = sface_embedding(image, face, recognizer_model_path, recognizer)
+        member_id, distance = _predict_centroid(embedding, centroids)
+        predictions.append((face, member_id if distance <= distance_threshold else None, distance))
+    return predictions
 
 
 def _new_lbph_recognizer():
