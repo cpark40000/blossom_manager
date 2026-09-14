@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChangeEvent, FormEvent, useEffect, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ApiError, apiFetch, AttendanceRecord, clubDateKey, clubDateTimeLocalValue, clubDateTimeToIso, Event, formatEventDate, isFutureEventDate, Member } from "../../lib/api";
 import DutyManager from "./DutyManager";
@@ -30,7 +30,10 @@ export default function EventDetailPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [recognitions, setRecognitions] = useState<Recognition[]>([]);
+  const [recognitionsLoaded, setRecognitionsLoaded] = useState(false);
   const [recognizingPhotoId, setRecognizingPhotoId] = useState<string | null>(null);
+  const [failedRecognitionPhotoIds, setFailedRecognitionPhotoIds] = useState<string[]>([]);
+  const automaticRecognitionAttempts = useRef(new Set<string>());
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -48,13 +51,25 @@ export default function EventDetailPage() {
     ]).then(([loadedEvent, session, loadedPhotos, loadedMembers, loadedAttendance]) => {
       setEvent(loadedEvent); setMe(session.member); setPhotos(loadedPhotos); setMembers(loadedMembers); setAttendance(loadedAttendance);
       if (session.member.system_role === "ADMIN" || session.member.system_role === "OPERATOR") {
-        apiFetch<Recognition[]>(`/events/${id}/recognitions`).then(setRecognitions).catch(() => setRecognitions([]));
-      }
+        apiFetch<Recognition[]>(`/events/${id}/recognitions`).then(setRecognitions).catch(() => setRecognitions([])).finally(() => setRecognitionsLoaded(true));
+      } else setRecognitionsLoaded(true);
     }).catch(reason => {
       if (reason instanceof ApiError && reason.status === 401) router.replace("/login");
       else setMessage("일정 정보를 불러오지 못했습니다.");
     });
   }, [id, router]);
+
+  useEffect(() => {
+    if (!recognitionsLoaded || recognizingPhotoId || (me?.system_role !== "ADMIN" && me?.system_role !== "OPERATOR")) return;
+    const photo = photos.find(item =>
+      !recognitions.some(recognition => recognition.event_photo_id === item.id)
+      && !automaticRecognitionAttempts.current.has(item.id)
+      && !failedRecognitionPhotoIds.includes(item.id)
+    );
+    if (!photo) return;
+    automaticRecognitionAttempts.current.add(photo.id);
+    recognizePhoto(photo.id);
+  }, [failedRecognitionPhotoIds, me, photos, recognizingPhotoId, recognitions, recognitionsLoaded]);
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -83,11 +98,15 @@ export default function EventDetailPage() {
   async function recognizePhoto(photoId: string) {
     if (recognizingPhotoId) return;
     setRecognizingPhotoId(photoId); setMessage("");
+    setFailedRecognitionPhotoIds(current => current.filter(id => id !== photoId));
     try {
       const recognition = await apiFetch<Recognition>(`/photos/${photoId}/recognitions`, { method: "POST" });
       setRecognitions(current => [recognition, ...current.filter(item => item.id !== recognition.id)]);
       setMessage(recognition.status === "READY" ? `얼굴 후보 ${recognition.candidates.length}개를 만들었습니다.` : recognition.error || "얼굴 후보 생성에 실패했습니다.");
-    } catch (reason) { setMessage(reason instanceof Error ? reason.message : "얼굴 후보를 만들지 못했습니다."); }
+    } catch (reason) {
+      setFailedRecognitionPhotoIds(current => current.includes(photoId) ? current : [...current, photoId]);
+      setMessage(reason instanceof Error ? reason.message : "얼굴 후보를 만들지 못했습니다.");
+    }
     finally { setRecognizingPhotoId(null); }
   }
 
@@ -194,7 +213,8 @@ export default function EventDetailPage() {
     <section><h2>사진</h2><label className="upload-button event-detail-action">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p>
       {canConfirm && photos.length > 0 && <div className="photo-recognition-list">{photos.map((photo, index) => {
         const recognition = recognitions.find(item => item.event_photo_id === photo.id);
-        return <div key={photo.id}><span>사진 {photos.length - index}</span><div className="photo-recognition-actions">{recognition?.status === "READY" ? <Link href={`/events/${id}/recognition/${recognition.id}`}>사진 출석 확정</Link> : <button type="button" disabled={recognizingPhotoId !== null || deletingPhotoId !== null} onClick={() => recognizePhoto(photo.id)}>{recognizingPhotoId === photo.id ? "분석 중…" : recognition?.status === "FAILED" ? "다시 확인" : "얼굴 후보 생성"}</button>}<button className="photo-delete-button" type="button" disabled={recognizingPhotoId !== null || deletingPhotoId !== null} onClick={() => deletePhoto(photo)}>{deletingPhotoId === photo.id ? "삭제 중…" : "삭제"}</button></div></div>;
+        const failed = recognition?.status === "FAILED" || failedRecognitionPhotoIds.includes(photo.id);
+        return <div key={photo.id}><span>사진 {photos.length - index}</span><div className="photo-recognition-actions">{recognition?.status === "READY" ? <Link href={`/events/${id}/recognition/${recognition.id}`}>사진 출석 확정</Link> : failed ? <button type="button" disabled={recognizingPhotoId !== null || deletingPhotoId !== null} onClick={() => recognizePhoto(photo.id)}>다시 확인</button> : <span className="photo-recognition-status">{recognizingPhotoId === photo.id ? "분석 중…" : "분석 준비 중…"}</span>}<button className="photo-delete-button" type="button" disabled={recognizingPhotoId !== null || deletingPhotoId !== null} onClick={() => deletePhoto(photo)}>{deletingPhotoId === photo.id ? "삭제 중…" : "삭제"}</button></div></div>;
       })}</div>}
     </section>
     {me && <DutyManager eventId={id} members={members.filter(member => member.status === "ACTIVE")} canRecordFulfillment={!isFutureEvent} />}
