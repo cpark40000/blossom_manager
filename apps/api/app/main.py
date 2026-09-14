@@ -899,16 +899,20 @@ def get_photo_content(photo_id: str, _: Member = Depends(require_roles(SystemRol
 
 @app.get("/statistics/attendance")
 def attendance_statistics(year: int, month: int, _: Member = Depends(current_member), session: Session = Depends(get_session)) -> list[dict[str, object]]:
-    start_date, _ = month_bounds(year, month)
-    next_month = date(year + (month == 12), month % 12 + 1, 1)
+    month_bounds(year, month)
+    start_date, end_date = award_period_bounds(year, month)
     start = local_midnight_utc(start_date)
-    end = local_midnight_utc(next_month)
+    end = local_midnight_utc(end_date + timedelta(days=1))
     events = list(session.scalars(select(Event).where(Event.start_at >= start, Event.start_at < end)))
-    records = list(session.scalars(select(AttendanceRecord).where(AttendanceRecord.confirmed_at.is_not(None))))
+    event_ids = [event.id for event in events]
+    records = list(session.scalars(select(AttendanceRecord).where(
+        AttendanceRecord.event_id.in_(event_ids),
+        AttendanceRecord.confirmed_at.is_not(None),
+    ))) if event_ids else []
     result = []
     for member in session.scalars(select(Member).where(Member.status == MemberStatus.ACTIVE)):
         member_records = {record.event_id: record.status for record in records if record.member_id == member.id}
-        rate = calculate_attendance_rate(member.joined_at, member.exclude_from_attendance_rate, [(event.id, event_local_date(event.start_at), event.is_official_attendance, event.status) for event in events], member_records)
+        rate = calculate_attendance_rate(member.exclude_from_attendance_rate, [(event.id, event_local_date(event.start_at), event.is_official_attendance, event.status) for event in events], member_records)
         result.append({"member_id": member.id, "eligible_events": rate.eligible_events, "attended_events": rate.attended_events, "attendance_rate": rate.rate})
     return result
 

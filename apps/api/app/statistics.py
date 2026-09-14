@@ -16,9 +16,18 @@ class AttendanceRate:
         return self.attended_events / self.eligible_events if self.eligible_events else 0.0
 
 
-def calculate_attendance_rate(joined_at: date, excluded: bool, events: list[tuple[str, date, bool, EventStatus]], records: dict[str, AttendanceStatus]) -> AttendanceRate:
+def calculate_attendance_rate(excluded: bool, events: list[tuple[str, date, bool, EventStatus]], records: dict[str, AttendanceStatus]) -> AttendanceRate:
     if excluded:
         return AttendanceRate(0, 0)
-    eligible = [event_id for event_id, event_date, official, status in events if event_date >= joined_at and official and status != EventStatus.CANCELLED]
-    attended = sum(records.get(event_id) == AttendanceStatus.PRESENT for event_id in eligible)
-    return AttendanceRate(len(eligible), attended)
+    eligible_events = {
+        event_id: event_date
+        for event_id, event_date, official, status in events
+        if official and status != EventStatus.CANCELLED
+    }
+    eligible_dates = set(eligible_events.values())
+    attended_dates = {
+        event_date
+        for event_id, event_date in eligible_events.items()
+        if records.get(event_id) == AttendanceStatus.PRESENT
+    }
+    return AttendanceRate(len(eligible_dates), len(attended_dates))
