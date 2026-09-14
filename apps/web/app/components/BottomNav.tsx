@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const items = [
-  ["/", "홈"],
   ["/calendar", "캘린더"],
   ["/statistics", "통계"],
   ["/members", "회원"],
