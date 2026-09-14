@@ -57,7 +57,7 @@ Spond, TeamSnap, Heja, SportEasy 등의 스포츠 팀 관리 기능을 참고해
 
 ## 현재 구현 및 실행
 
-현재는 관리자 로그인, 회원 계정·직책 관리, 일정 생성·조회, 모바일 캘린더, 일정 상세, 사진 업로드, 수동 출석 저장·확정, 조끼·물 당번과 대타, 월간 출석률·당번 통계·출석왕, 관리자 대시보드까지 실제 API로 연결되어 있다. 사진은 로컬 또는 S3/Supabase S3 호환 Storage를 선택할 수 있다. 얼굴 인식은 별도 동의·보관 정책·모델 라이선스 검토 후 진행한다.
+현재는 관리자 로그인, 회원 계정·직책 관리, 일정 생성·조회, 모바일 캘린더, 일정 상세, 사진 업로드, 수동 출석 저장·확정, 조끼·물 당번과 대타, 월간 출석률·당번 통계·출석왕, 관리자 대시보드까지 실제 API로 연결되어 있다. 사진은 로컬 또는 S3/Supabase S3 호환 Storage를 선택할 수 있다. 개발 환경에는 YuNet 얼굴 검출과 SFace 특징 추출을 이용한 출석 후보 기능도 구현되어 있으며, 후보를 운영진이 검토해 수동 출석 화면으로 전달한 뒤 다시 확정해야만 공식 출석이 된다. 학습·운영 방법은 `services/face-recognition/README.md`를 따른다.
 
 캘린더는 한국 공휴일과 대체공휴일을 표시한다. 패밀리 데이는 매월 21일이 포함된 일요일~토요일 주의 금요일이며, 해당 금요일이 공휴일이면 공휴일이 아닌 전주 금요일까지 7일씩 앞당긴다.
 
@@ -83,6 +83,6 @@ npm run dev
 
 운영 환경은 `.env.example`을 참고해 `POSTGRES_PASSWORD`, 32자 이상의 `AUTH_SECRET`, 실제 Web 주소에 맞는 `CORS_ORIGINS`를 설정한 뒤 `docker compose up -d --build`로 실행한다. 운영 모드에서는 기본 개발 비밀키로 API가 시작되지 않는다.
 
-사진 저장은 기본적으로 로컬 `uploads`를 사용한다. 운영에서는 `STORAGE_BACKEND=s3`로 바꾸고 S3 또는 Supabase S3 호환 Storage의 `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_REGION`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`를 설정한다. 사진은 최대 10MB로 제한되며, 조회는 로그인한 회원에게만 로컬 파일 또는 5분짜리 서명 URL로 제공된다.
+사진 저장은 기본적으로 로컬 `uploads`를 사용한다. 운영에서는 `STORAGE_BACKEND=s3`로 바꾸고 S3 또는 Supabase S3 호환 Storage의 `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_REGION`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`를 설정한다. 사진은 최대 10MB로 제한되며, 얼굴 검토용 원본 조회는 관리자와 운영진에게만 제공된다.
 
 로컬 PostgreSQL은 `docker compose -f docker-compose.dev.yml up -d`로 실행할 수 있다. 실제 비밀값은 `.env`에만 넣고 커밋하지 않는다.
