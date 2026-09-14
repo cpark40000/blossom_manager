@@ -205,18 +205,18 @@ export default function EventDetailPage() {
       <label className="check"><input type="checkbox" checked={editForm.lesson_enabled} onChange={change => setEditForm(current => current && ({ ...current, lesson_enabled: change.target.checked }))} /> 강습 보너스 적용</label>
       <div className="edit-form-actions"><button type="button" className="edit-cancel-button" onClick={() => { setEditing(false); setEditForm(null); }}>취소</button><button disabled={savingEdit}>{savingEdit ? "저장 중…" : "수정 저장"}</button></div>
     </form>}
-    <section><h2>출석</h2>{attendanceConfirmed ? <div className="card detail-list attendance-summary">
+    <div className="attendance-methods"><section className="attendance-method-card"><h2>수동 출석 확정</h2>{attendanceConfirmed ? <div className="card detail-list attendance-summary">
       <p><b>참석 인원</b><span>{attendeeNames.length}명</span></p>
       <p><b>참석자</b><span>{attendeeNames.length ? attendeeNames.join(", ") : "없음"}</span></p>
       {canConfirm && !isFutureEvent && <Link className="button event-detail-action" href={`/events/${id}/attendance`}>출석 수정</Link>}
     </div> : canConfirm && !isFutureEvent ? <Link className="button" href={`/events/${id}/attendance`}>수동 출석 입력·확정</Link> : <p className="muted">{isFutureEvent ? "미래 일정은 당일부터 출석을 입력할 수 있습니다." : "아직 출석이 확정되지 않았습니다."}</p>}</section>
-    <section><h2>사진</h2><label className="upload-button event-detail-action">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p>
+    <section className="attendance-method-card photo-attendance-card"><h2>사진 얼굴인식 출석 인정</h2><label className="upload-button event-detail-action">사진 업로드<input type="file" accept="image/*" onChange={upload} /></label><p className="muted">업로드 {photos.length}장 · 사진은 출석을 자동 확정하지 않습니다.</p>
       {canConfirm && photos.length > 0 && <div className="photo-recognition-list">{photos.map((photo, index) => {
         const recognition = recognitions.find(item => item.event_photo_id === photo.id);
         const failed = recognition?.status === "FAILED" || failedRecognitionPhotoIds.includes(photo.id);
         return <div key={photo.id}><span>사진 {photos.length - index}</span><div className="photo-recognition-actions">{recognition?.status === "READY" ? <Link href={`/events/${id}/recognition/${recognition.id}`}>사진 출석 확정</Link> : failed ? <button type="button" disabled={recognizingPhotoId !== null || deletingPhotoId !== null} onClick={() => recognizePhoto(photo.id)}>다시 확인</button> : <span className="photo-recognition-status">{recognizingPhotoId === photo.id ? "분석 중…" : "분석 준비 중…"}</span>}<button className="photo-delete-button" type="button" disabled={recognizingPhotoId !== null || deletingPhotoId !== null} onClick={() => deletePhoto(photo)}>{deletingPhotoId === photo.id ? "삭제 중…" : "삭제"}</button></div></div>;
       })}</div>}
-    </section>
+    </section></div>
     {me && <DutyManager eventId={id} members={members.filter(member => member.status === "ACTIVE")} canRecordFulfillment={!isFutureEvent} />}
     {message && <p className="notice">{message}</p>}
     <div className="event-actions"><Link className="secondary-button" href="/calendar">캘린더로</Link>{canDelete && <button className="danger-button" onClick={deleteEvent} disabled={deleting}>{deleting ? "삭제 중…" : "일정 삭제"}</button>}</div>

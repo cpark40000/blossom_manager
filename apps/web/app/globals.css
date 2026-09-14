@@ -53,6 +53,17 @@ nav .active{color:#e11d48;font-weight:700}
 .detail-list p span{color:#475569}
 .attendance-summary .button{justify-self:start}
 .event-detail-action{display:inline-flex;align-items:center;justify-content:center;width:116px;height:44px;padding:0;font:inherit;font-weight:700;text-align:center}
+.attendance-methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start;margin-top:28px}
+.attendance-method-card{min-width:0;height:100%;border-radius:14px;background:#fff;padding:14px;box-shadow:0 2px 10px #0f172a0d}
+.attendance-method-card h2{min-height:38px;margin:0 0 12px;font-size:15px;line-height:1.3}
+.attendance-method-card>.button,.attendance-method-card>.upload-button{display:flex;width:100%;height:42px;padding:0 7px;font-size:12px;white-space:normal}
+.attendance-method-card>.muted{margin:10px 0 0;font-size:10px;line-height:1.45}
+.attendance-method-card>.card{border-radius:10px;padding:0;box-shadow:none}
+.attendance-method-card .detail-list p{grid-template-columns:58px minmax(0,1fr);gap:5px;margin:8px 0;font-size:11px}
+.attendance-method-card .attendance-summary .event-detail-action{width:100%;height:42px;margin-top:7px;font-size:12px}
+.photo-attendance-card .photo-recognition-list>div{display:grid;gap:7px;padding:8px;background:#f8fafc}
+.photo-attendance-card .photo-recognition-actions{flex-wrap:wrap;gap:4px}
+.photo-attendance-card .photo-recognition-list a,.photo-attendance-card .photo-recognition-list button,.photo-attendance-card .photo-recognition-status{padding:6px 7px;font-size:10px}
 .event-edit-form{margin-top:12px}
 .edit-form-actions{display:grid;grid-template-columns:1fr 2fr;gap:8px}
 .form .edit-cancel-button{border:1px solid #cbd5e1;background:#fff;color:#475569}
