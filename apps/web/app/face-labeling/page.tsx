@@ -130,6 +130,18 @@ export default function FaceLabelingPage() {
     finally { setTraining(false); }
   }
 
+  async function downloadBackup() {
+    try {
+      const blob = await apiFetchBlob("/face-labeling/export");
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `blossom-face-labels-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "라벨 백업을 내려받지 못했습니다."); }
+  }
+
   return <main><header><p>개발 단계 · 관리자 전용</p><h1>얼굴 라벨링</h1></header>
     <section className="card face-labeling-summary">
       <strong>사진 {photos.length}장 · 라벨 {progress.labeled}/{progress.total}개</strong>
@@ -137,6 +149,7 @@ export default function FaceLabelingPage() {
       <button className="button" type="button" disabled={busy} onClick={preparePhotos}>{busy ? "얼굴 찾는 중…" : photos.length ? "새 사진 확인" : "41장 사진 준비"}</button>
       <div className="face-model-status"><span>{model ? `활성 모델: ${model.member_count}명 · 얼굴 ${model.training_face_count}개` : `이름 라벨 ${progress.named}개 · 학습 전`}</span><button className="small-button" type="button" disabled={training || progress.named === 0} onClick={trainModel}>{training ? "학습 중…" : model ? "다시 학습" : "모델 학습"}</button></div>
       <details className="label-coverage"><summary>회원별 학습 표본 · 3개 이상 {coverage.filter(item => item.count >= 3).length}명</summary><div>{coverage.map(({ member, count }) => <span className={count >= 3 ? "ready" : ""} key={member.id}>{member.name} {count}개</span>)}</div></details>
+      <button className="label-backup-button" type="button" onClick={downloadBackup}>라벨 백업 내려받기</button>
     </section>
     {message && <p className="notice">{message}</p>}
     {currentPhoto && <>

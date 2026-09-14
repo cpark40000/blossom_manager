@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.config import club_timezone, cors_origin_regex, cors_origins, face_dataset_path, face_detector_model_path, face_labeling_enabled, face_model_artifact_path, max_photo_bytes
+from app.config import club_timezone, cors_origin_regex, cors_origins, face_dataset_path, face_detector_model_path, face_label_backup_path, face_labeling_enabled, face_model_artifact_path, max_photo_bytes
 from app.face_labeling import DetectedFace, decode_image, detect_faces, detect_faces_in_image, image_dimensions, list_source_photos, normalized_face_crop, predict_lbph_faces, resolve_source_photo, train_lbph_model
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
@@ -138,6 +138,49 @@ def photo_recognition_response(
         error=recognition.error,
         candidates=[FaceCandidateResponse.model_validate(item) for item in candidates],
     )
+
+
+def write_face_label_backup(session: Session) -> None:
+    photos = list(session.scalars(select(FaceDatasetPhoto).order_by(FaceDatasetPhoto.source_filename)))
+    annotations = list(session.scalars(select(FaceAnnotation).order_by(
+        FaceAnnotation.dataset_photo_id, FaceAnnotation.face_index
+    )))
+    annotations_by_photo: dict[str, list[FaceAnnotation]] = {}
+    for annotation in annotations:
+        annotations_by_photo.setdefault(annotation.dataset_photo_id, []).append(annotation)
+    member_ids = {annotation.member_id for annotation in annotations if annotation.member_id}
+    member_names = {
+        member.id: member.name
+        for member in session.scalars(select(Member).where(Member.id.in_(member_ids)))
+    } if member_ids else {}
+    payload = {
+        "version": 1,
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "photos": [
+            {
+                "source_filename": photo.source_filename,
+                "width": photo.width,
+                "height": photo.height,
+                "annotations": [
+                    {
+                        "face_index": annotation.face_index,
+                        "box": [annotation.x, annotation.y, annotation.width, annotation.height],
+                        "confidence": annotation.confidence,
+                        "label_status": annotation.label_status.value,
+                        "member_id": annotation.member_id,
+                        "member_name": member_names.get(annotation.member_id),
+                    }
+                    for annotation in annotations_by_photo.get(photo.id, [])
+                ],
+            }
+            for photo in photos
+        ],
+    }
+    destination = face_label_backup_path()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.name}.{uuid4()}.tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(destination)
 
 
 @app.get("/dashboard")
@@ -1111,7 +1154,24 @@ def update_face_annotation(
     )
     session.commit()
     session.refresh(annotation)
+    try:
+        write_face_label_backup(session)
+    except Exception:
+        logger.exception("failed to back up face labels")
     return annotation
+
+
+@app.get("/face-labeling/export")
+def export_face_labels(
+    _: Member = Depends(require_roles(SystemRole.ADMIN)), session: Session = Depends(get_session)
+):
+    ensure_face_labeling_enabled()
+    write_face_label_backup(session)
+    return FileResponse(
+        face_label_backup_path(),
+        media_type="application/json",
+        filename=f"blossom-face-labels-{datetime.now(CLUB_TIMEZONE).date().isoformat()}.json",
+    )
 
 
 @app.post("/face-models/train", response_model=FaceModelResponse)

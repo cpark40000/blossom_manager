@@ -26,3 +26,5 @@ uv run alembic upgrade head
 6. 수동 출석 화면에서 참석자를 다시 확인하고 `출석 확정`을 누릅니다.
 
 현재 회원 분류 기준선은 별도 외부 weight가 필요 없는 OpenCV LBPH입니다. 인식 거리가 기준보다 큰 얼굴은 회원을 추천하지 않습니다. 이 결과는 어디까지나 후보이며 `attendance_records`의 확정 상태를 직접 변경하지 않습니다.
+
+이름 선택이 저장될 때마다 전체 라벨은 기본적으로 `services/face-recognition/artifacts/face-labels.json`에도 원자적으로 백업됩니다. 라벨링 화면의 `라벨 백업 내려받기`로 별도 사본을 보관할 수 있습니다. 원본 사진, 모델, 라벨 백업은 개인정보를 포함하므로 모두 Git에서 제외됩니다.

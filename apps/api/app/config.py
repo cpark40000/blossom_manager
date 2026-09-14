@@ -72,3 +72,10 @@ def face_model_artifact_path() -> Path:
     if configured:
         return Path(configured).expanduser().resolve()
     return (Path(__file__).resolve().parents[3] / "services" / "face-recognition" / "artifacts").resolve()
+
+
+def face_label_backup_path() -> Path:
+    configured = os.getenv("FACE_LABEL_BACKUP_PATH")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return face_model_artifact_path() / "face-labels.json"

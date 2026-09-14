@@ -63,6 +63,8 @@ def test_admin_can_import_detect_and_label_but_member_cannot(tmp_path, monkeypat
     image_path = dataset / "group.jpg"
     assert cv2.imwrite(str(image_path), np.zeros((80, 120, 3), dtype=np.uint8))
     monkeypatch.setattr(main, "face_dataset_path", lambda: dataset)
+    backup_path = tmp_path / "face-labels.json"
+    monkeypatch.setattr(main, "face_label_backup_path", lambda: backup_path)
     monkeypatch.setattr(main, "face_labeling_enabled", lambda: True)
     monkeypatch.setattr(main, "detect_faces", lambda *_: [DetectedFace(10, 12, 30, 32, 0.98)])
 
@@ -91,6 +93,10 @@ def test_admin_can_import_detect_and_label_but_member_cannot(tmp_path, monkeypat
         assert saved.status_code == 200
         assert saved.json()["member_id"] == member.id
         assert saved.json()["label_status"] == "LABELED"
+        assert backup_path.is_file()
+        exported = client.get("/face-labeling/export", headers=admin_headers)
+        assert exported.status_code == 200
+        assert exported.json()["version"] == 1
     finally:
         app.dependency_overrides.clear()
         session.close()
