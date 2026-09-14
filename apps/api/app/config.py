@@ -65,3 +65,10 @@ def face_detector_model_path() -> Path:
         / "models"
         / "face_detection_yunet_2023mar.onnx"
     ).resolve()
+
+
+def face_model_artifact_path() -> Path:
+    configured = os.getenv("FACE_MODEL_ARTIFACT_PATH")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return (Path(__file__).resolve().parents[3] / "services" / "face-recognition" / "artifacts").resolve()

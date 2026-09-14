@@ -160,6 +160,12 @@ nav .active{color:#e11d48;font-weight:700}
 .face-labeling-summary{display:grid;gap:10px;margin-bottom:14px}
 .face-labeling-summary p{margin:0}
 .face-labeling-summary .button{justify-self:start}
+.face-model-status{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #e2e8f0;padding-top:10px;color:#475569;font-size:11px}
+.label-coverage{border-top:1px solid #e2e8f0;padding-top:10px;font-size:11px}
+.label-coverage summary{cursor:pointer;font-weight:700}
+.label-coverage div{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.label-coverage span{border-radius:999px;background:#fee2e2;color:#9f1239;padding:4px 7px}
+.label-coverage span.ready{background:#dcfce7;color:#166534}
 .labeling-navigation{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin:16px 0 8px}
 .labeling-navigation button{border:0;border-radius:8px;background:#e2e8f0;padding:8px 12px;font-weight:700}
 .labeling-navigation button:last-child{justify-self:end}
@@ -173,8 +179,29 @@ nav .active{color:#e11d48;font-weight:700}
 .face-box.labeled span{background:#16a34a}
 .face-box.unknown,.face-box.ignore{border-color:#94a3b8;background:#64748b26}
 .face-box.unknown span,.face-box.ignore span{background:#64748b}
+.face-box.confirmed{border-color:#16a34a;background:#16a34a26}
+.face-box.confirmed span{background:#16a34a}
+.face-box.rejected{border-color:#94a3b8;background:#64748b26}
+.face-box.rejected span{background:#64748b}
 .face-box.selected{outline:3px solid #facc15;outline-offset:2px}
 .face-label-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}
 .face-label-list label{display:grid;gap:5px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;padding:8px;font-size:11px;font-weight:700}
 .face-label-list label.selected{border-color:#facc15;box-shadow:0 0 0 2px #fef08a}
 .face-label-list select{min-width:0;width:100%;border:1px solid #cbd5e1;border-radius:7px;background:#fff;padding:7px;font-size:12px}
+.photo-recognition-list{display:grid;gap:7px;margin-top:12px}
+.photo-recognition-list>div{display:flex;align-items:center;justify-content:space-between;border-radius:9px;background:#fff;padding:10px 12px;font-size:12px}
+.photo-recognition-list a,.photo-recognition-list button{border:0;border-radius:7px;background:#334155;color:#fff;padding:7px 10px;text-decoration:none;font-weight:700}
+.photo-recognition-list button:disabled{opacity:.5}
+.recognition-image-wrap{position:relative;overflow:hidden;width:100%;margin-top:14px;border-radius:12px;background:#0f172a}
+.recognition-image-wrap img{display:block;width:100%;height:100%;object-fit:contain}
+.candidate-review-list{display:grid;gap:8px;margin-top:12px}
+.candidate-review-list article{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;border:1px solid #e2e8f0;border-radius:11px;background:#fff;padding:10px}
+.candidate-review-list article.selected{border-color:#facc15;box-shadow:0 0 0 2px #fef08a}
+.candidate-review-list article>div:first-child{display:grid;gap:3px}
+.candidate-review-list small{color:#64748b;font-size:10px}
+.candidate-review-list select{min-width:0;border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:8px;font-size:12px}
+.candidate-review-actions{grid-column:1/3;display:grid;grid-template-columns:1fr 2fr;gap:7px}
+.candidate-review-actions button{border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#475569;padding:8px;font-weight:700}
+.candidate-review-actions button:last-child{border-color:#e11d48;background:#e11d48;color:#fff}
+.candidate-review-actions button.active{background:#334155;border-color:#334155}
+.candidate-review-actions button.active.reject{background:#94a3b8;border-color:#94a3b8;color:#fff}

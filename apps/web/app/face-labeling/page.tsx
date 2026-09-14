@@ -26,6 +26,7 @@ type DatasetPhoto = {
   detection_error: string | null;
   annotations: Annotation[];
 };
+type FaceModel = { id: string; algorithm: string; member_count: number; training_face_count: number; is_active: boolean };
 
 export default function FaceLabelingPage() {
   const router = useRouter();
@@ -36,6 +37,8 @@ export default function FaceLabelingPage() {
   const [imageUrl, setImageUrl] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [training, setTraining] = useState(false);
+  const [model, setModel] = useState<FaceModel | null>(null);
 
   async function load() {
     try {
@@ -48,6 +51,9 @@ export default function FaceLabelingPage() {
       setPhotos(loadedPhotos);
       setMembers(loadedMembers.filter(member => member.status === "ACTIVE" || member.status === "RESTING"));
       setPhotoIndex(current => Math.min(current, Math.max(0, loadedPhotos.length - 1)));
+      apiFetch<FaceModel>("/face-models/active").then(setModel).catch(cause => {
+        if (!(cause instanceof ApiError && cause.status === 404)) setMessage(cause instanceof Error ? cause.message : "모델 상태를 불러오지 못했습니다.");
+      });
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) router.replace("/login");
       else setMessage(cause instanceof Error ? cause.message : "라벨링 자료를 불러오지 못했습니다.");
@@ -68,8 +74,15 @@ export default function FaceLabelingPage() {
 
   const progress = useMemo(() => {
     const all = photos.flatMap(photo => photo.annotations);
-    return { labeled: all.filter(face => face.label_status !== "UNLABELED").length, total: all.length };
+    return { labeled: all.filter(face => face.label_status !== "UNLABELED").length, named: all.filter(face => face.label_status === "LABELED").length, total: all.length };
   }, [photos]);
+  const coverage = useMemo(() => {
+    const counts = Object.fromEntries(members.map(member => [member.id, 0])) as Record<string, number>;
+    for (const face of photos.flatMap(photo => photo.annotations)) {
+      if (face.label_status === "LABELED" && face.member_id) counts[face.member_id] = (counts[face.member_id] || 0) + 1;
+    }
+    return members.map(member => ({ member, count: counts[member.id] || 0 })).sort((a, b) => a.count - b.count || a.member.name.localeCompare(b.member.name, "ko"));
+  }, [members, photos]);
 
   async function preparePhotos() {
     if (busy) return;
@@ -96,6 +109,7 @@ export default function FaceLabelingPage() {
         ...photo,
         annotations: photo.annotations.map(face => face.id === updated.id ? updated : face),
       } : photo));
+      setModel(null);
       setSelectedFaceId(updated.id);
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "라벨을 저장하지 못했습니다."); }
   }
@@ -105,11 +119,24 @@ export default function FaceLabelingPage() {
     setSelectedFaceId(null); setMessage("");
   }
 
+  async function trainModel() {
+    if (training) return;
+    setTraining(true); setMessage("라벨된 얼굴로 인식 모델을 학습하는 중입니다.");
+    try {
+      const trained = await apiFetch<FaceModel>("/face-models/train", { method: "POST" });
+      setModel(trained);
+      setMessage(`${trained.member_count}명 · 얼굴 ${trained.training_face_count}개로 모델 학습을 완료했습니다.`);
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "얼굴 모델을 학습하지 못했습니다."); }
+    finally { setTraining(false); }
+  }
+
   return <main><header><p>개발 단계 · 관리자 전용</p><h1>얼굴 라벨링</h1></header>
     <section className="card face-labeling-summary">
       <strong>사진 {photos.length}장 · 라벨 {progress.labeled}/{progress.total}개</strong>
       <p>빨간 얼굴 상자를 누른 뒤 회원 이름을 선택하세요. 외부인이나 식별하기 어려운 얼굴은 미확인 또는 제외로 표시합니다.</p>
       <button className="button" type="button" disabled={busy} onClick={preparePhotos}>{busy ? "얼굴 찾는 중…" : photos.length ? "새 사진 확인" : "41장 사진 준비"}</button>
+      <div className="face-model-status"><span>{model ? `활성 모델: ${model.member_count}명 · 얼굴 ${model.training_face_count}개` : `이름 라벨 ${progress.named}개 · 학습 전`}</span><button className="small-button" type="button" disabled={training || progress.named === 0} onClick={trainModel}>{training ? "학습 중…" : model ? "다시 학습" : "모델 학습"}</button></div>
+      <details className="label-coverage"><summary>회원별 학습 표본 · 3개 이상 {coverage.filter(item => item.count >= 3).length}명</summary><div>{coverage.map(({ member, count }) => <span className={count >= 3 ? "ready" : ""} key={member.id}>{member.name} {count}개</span>)}</div></details>
     </section>
     {message && <p className="notice">{message}</p>}
     {currentPhoto && <>
@@ -129,7 +156,8 @@ export default function FaceLabelingPage() {
       </div>
       <div className="face-label-list">{currentPhoto.annotations.map((face, index) => {
         const value = face.member_id ? `member:${face.member_id}` : face.label_status;
-        return <label className={selectedFaceId === face.id ? "selected" : ""} key={face.id} onClick={() => setSelectedFaceId(face.id)}><span>얼굴 {index + 1}</span><select value={value} onChange={event => updateLabel(face, event.target.value)}><option value="UNLABELED">이름 선택</option>{members.map(member => <option value={`member:${member.id}`} key={member.id}>{member.name}</option>)}<option value="UNKNOWN">미확인</option><option value="IGNORE">제외</option></select></label>;
+        const usedMemberIds = new Set(currentPhoto.annotations.filter(item => item.id !== face.id && item.label_status === "LABELED" && item.member_id).map(item => item.member_id));
+        return <label className={selectedFaceId === face.id ? "selected" : ""} key={face.id} onClick={() => setSelectedFaceId(face.id)}><span>얼굴 {index + 1}</span><select value={value} onChange={event => updateLabel(face, event.target.value)}><option value="UNLABELED">이름 선택</option>{members.map(member => <option disabled={usedMemberIds.has(member.id)} value={`member:${member.id}`} key={member.id}>{member.name}</option>)}<option value="UNKNOWN">미확인</option><option value="IGNORE">제외</option></select></label>;
       })}</div>
       {currentPhoto.detection_completed_at && currentPhoto.annotations.length === 0 && <p className="empty">이 사진에서는 얼굴을 찾지 못했습니다.</p>}
     </>}

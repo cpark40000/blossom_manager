@@ -81,6 +81,24 @@ class FaceLabelStatus(StrEnum):
     IGNORE = "IGNORE"
 
 
+class FaceModelStatus(StrEnum):
+    TRAINING = "TRAINING"
+    READY = "READY"
+    FAILED = "FAILED"
+
+
+class FaceRecognitionStatus(StrEnum):
+    PROCESSING = "PROCESSING"
+    READY = "READY"
+    FAILED = "FAILED"
+
+
+class FaceReviewStatus(StrEnum):
+    PENDING = "PENDING"
+    CONFIRMED = "CONFIRMED"
+    REJECTED = "REJECTED"
+
+
 def uuid_string() -> str:
     return str(uuid4())
 
@@ -264,4 +282,66 @@ class FaceAnnotation(Timestamped, Base):
 
     __table_args__ = (
         UniqueConstraint("dataset_photo_id", "face_index", name="uq_face_annotation_photo_index"),
+    )
+
+
+class FaceModelVersion(Timestamped, Base):
+    __tablename__ = "face_model_versions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    algorithm: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[FaceModelStatus] = mapped_column(Enum(FaceModelStatus), nullable=False)
+    artifact_filename: Mapped[str | None] = mapped_column(String(500), unique=True)
+    member_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    training_face_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    distance_threshold: Mapped[float] = mapped_column(Float, nullable=False)
+    metrics_json: Mapped[str] = mapped_column(Text, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+
+
+class EventPhotoRecognition(Timestamped, Base):
+    __tablename__ = "event_photo_recognitions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    event_photo_id: Mapped[str] = mapped_column(
+        ForeignKey("event_photos.id", ondelete="CASCADE"), nullable=False
+    )
+    model_version_id: Mapped[str] = mapped_column(ForeignKey("face_model_versions.id"), nullable=False)
+    status: Mapped[FaceRecognitionStatus] = mapped_column(Enum(FaceRecognitionStatus), nullable=False)
+    image_width: Mapped[int | None] = mapped_column(Integer)
+    image_height: Mapped[int | None] = mapped_column(Integer)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(ForeignKey("members.id"), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("event_photo_id", "model_version_id", name="uq_recognition_photo_model"),
+    )
+
+
+class FaceRecognitionCandidate(Timestamped, Base):
+    __tablename__ = "face_recognition_candidates"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    recognition_id: Mapped[str] = mapped_column(
+        ForeignKey("event_photo_recognitions.id", ondelete="CASCADE"), nullable=False
+    )
+    face_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    x: Mapped[int] = mapped_column(Integer, nullable=False)
+    y: Mapped[int] = mapped_column(Integer, nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    detection_confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    predicted_member_id: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"))
+    distance: Mapped[float | None] = mapped_column(Float)
+    review_status: Mapped[FaceReviewStatus] = mapped_column(
+        Enum(FaceReviewStatus), default=FaceReviewStatus.PENDING, nullable=False
+    )
+    reviewed_member_id: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"))
+    reviewed_by: Mapped[str | None] = mapped_column(ForeignKey("members.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("recognition_id", "face_index", name="uq_recognition_candidate_index"),
     )

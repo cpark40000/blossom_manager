@@ -19,3 +19,4 @@ apps/api/blossom.db
 # Local face-labeling source photos and generated detector assets
 블라썸 출석사진/
 services/face-recognition/models/
+services/face-recognition/artifacts/

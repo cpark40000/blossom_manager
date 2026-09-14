@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import cv2
 import numpy as np
@@ -9,9 +9,9 @@ from sqlalchemy.pool import StaticPool
 
 from app import main
 from app.database import Base
-from app.face_labeling import DetectedFace, resolve_source_photo
+from app.face_labeling import DetectedFace, predict_lbph_faces, resolve_source_photo, train_lbph_model
 from app.main import app, get_session
-from app.models import Account, Member, SystemRole
+from app.models import Account, AttendanceRecord, AttendanceSource, Event, EventPhoto, EventPhotoRecognition, EventType, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, SystemRole
 from app.security import hash_password
 
 
@@ -91,6 +91,96 @@ def test_admin_can_import_detect_and_label_but_member_cannot(tmp_path, monkeypat
         assert saved.status_code == 200
         assert saved.json()["member_id"] == member.id
         assert saved.json()["label_status"] == "LABELED"
+    finally:
+        app.dependency_overrides.clear()
+        session.close()
+
+
+def test_lbph_model_artifacts_can_predict_training_identity(tmp_path) -> None:
+    first = np.zeros((128, 128), dtype=np.uint8)
+    second = np.zeros((128, 128), dtype=np.uint8)
+    cv2.circle(first, (38, 64), 24, 255, -1)
+    cv2.rectangle(second, (68, 36), (112, 92), 255, -1)
+    examples = [("member-a", first.copy()) for _ in range(3)] + [("member-b", second.copy()) for _ in range(3)]
+    filename, metadata = train_lbph_model(examples, tmp_path, "model")
+    color = cv2.cvtColor(first, cv2.COLOR_GRAY2BGR)
+    prediction = predict_lbph_faces(
+        color,
+        [DetectedFace(0, 0, 128, 128, 0.99)],
+        tmp_path,
+        filename,
+        distance_threshold=1000,
+    )[0]
+    assert metadata["training_face_count"] == 6
+    assert prediction[1] == "member-a"
+
+
+def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> None:
+    client, session = make_client()
+    try:
+        admin = add_account(session, "관리자", "admin", SystemRole.ADMIN)
+        member = add_account(session, "회원", "member", SystemRole.MEMBER)
+        event = Event(
+            title="지난 훈련",
+            event_type=EventType.TRAINING,
+            start_at=datetime.now(timezone.utc) - timedelta(days=2),
+            end_at=datetime.now(timezone.utc) - timedelta(days=2) + timedelta(hours=2),
+            is_official_attendance=True,
+            created_by=admin.id,
+        )
+        session.add(event); session.flush()
+        photo = EventPhoto(event_id=event.id, storage_key="event/group.jpg", uploaded_by=admin.id)
+        model = FaceModelVersion(
+            algorithm="LBPH",
+            status=FaceModelStatus.READY,
+            artifact_filename="model.yml",
+            member_count=2,
+            training_face_count=6,
+            distance_threshold=75,
+            metrics_json="{}",
+            is_active=True,
+            created_by=admin.id,
+        )
+        session.add_all([photo, model]); session.flush()
+        recognition = EventPhotoRecognition(
+            event_photo_id=photo.id,
+            model_version_id=model.id,
+            status=FaceRecognitionStatus.READY,
+            image_width=120,
+            image_height=80,
+            created_by=admin.id,
+        )
+        session.add(recognition); session.flush()
+        candidate = FaceRecognitionCandidate(
+            recognition_id=recognition.id,
+            face_index=0,
+            x=10, y=10, width=30, height=30,
+            detection_confidence=0.99,
+            predicted_member_id=member.id,
+            distance=40,
+        )
+        session.add(candidate); session.commit()
+        admin_headers = headers(client, "admin")
+        member_headers = headers(client, "member")
+
+        forbidden = client.put(
+            f"/recognitions/{recognition.id}/candidates/{candidate.id}",
+            headers=member_headers,
+            json={"review_status": "CONFIRMED", "member_id": member.id},
+        )
+        assert forbidden.status_code == 403
+        reviewed = client.put(
+            f"/recognitions/{recognition.id}/candidates/{candidate.id}",
+            headers=admin_headers,
+            json={"review_status": "CONFIRMED", "member_id": member.id},
+        )
+        assert reviewed.status_code == 200
+        staged = client.post(f"/recognitions/{recognition.id}/stage-attendance", headers=admin_headers)
+        assert staged.status_code == 200
+        record = session.query(AttendanceRecord).filter_by(event_id=event.id, member_id=member.id).one()
+        assert record.source == AttendanceSource.FACE_REVIEW
+        assert record.confirmed_at is None
+        assert record.confirmed_by is None
     finally:
         app.dependency_overrides.clear()
         session.close()

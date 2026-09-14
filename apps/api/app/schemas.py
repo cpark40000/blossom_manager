@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.models import AttendanceStatus, DutyType, EventStatus, EventType, FaceLabelStatus, MemberStatus, Position, SystemRole
+from app.models import AttendanceStatus, DutyType, EventStatus, EventType, FaceLabelStatus, FaceModelStatus, FaceRecognitionStatus, FaceReviewStatus, MemberStatus, Position, SystemRole
 
 
 class LoginRequest(BaseModel):
@@ -243,6 +243,61 @@ class FaceAnnotationUpdate(BaseModel):
             raise ValueError("member_id is required for a labeled face")
         if self.label_status != FaceLabelStatus.LABELED and self.member_id is not None:
             raise ValueError("member_id is only allowed for a labeled face")
+        return self
+
+
+class FaceModelResponse(BaseModel):
+    id: str
+    algorithm: str
+    status: FaceModelStatus
+    member_count: int
+    training_face_count: int
+    distance_threshold: float
+    metrics_json: str
+    error: str | None
+    is_active: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class FaceCandidateResponse(BaseModel):
+    id: str
+    face_index: int
+    x: int
+    y: int
+    width: int
+    height: int
+    detection_confidence: float
+    predicted_member_id: str | None
+    distance: float | None
+    review_status: FaceReviewStatus
+    reviewed_member_id: str | None
+
+    model_config = {"from_attributes": True}
+
+
+class PhotoRecognitionResponse(BaseModel):
+    id: str
+    event_photo_id: str
+    model_version_id: str
+    status: FaceRecognitionStatus
+    image_width: int | None
+    image_height: int | None
+    error: str | None
+    candidates: list[FaceCandidateResponse] = Field(default_factory=list)
+
+
+class FaceCandidateReview(BaseModel):
+    review_status: FaceReviewStatus
+    member_id: str | None = None
+
+    @model_validator(mode="after")
+    def validate_review(self):
+        if self.review_status == FaceReviewStatus.CONFIRMED and self.member_id is None:
+            raise ValueError("member_id is required when confirming a face")
+        if self.review_status != FaceReviewStatus.CONFIRMED and self.member_id is not None:
+            raise ValueError("member_id is only allowed when confirming a face")
         return self
 
 

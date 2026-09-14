@@ -17,12 +17,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.config import club_timezone, cors_origin_regex, cors_origins, face_dataset_path, face_detector_model_path, face_labeling_enabled, max_photo_bytes
-from app.face_labeling import detect_faces, image_dimensions, list_source_photos, resolve_source_photo
+from app.config import club_timezone, cors_origin_regex, cors_origins, face_dataset_path, face_detector_model_path, face_labeling_enabled, face_model_artifact_path, max_photo_bytes
+from app.face_labeling import DetectedFace, decode_image, detect_faces, detect_faces_in_image, image_dimensions, list_source_photos, normalized_face_crop, predict_lbph_faces, resolve_source_photo, train_lbph_model
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
-from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventStatus, FaceAnnotation, FaceDatasetPhoto, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
-from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceDatasetPhotoResponse, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AttendanceSource, AttendanceStatus, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventPhotoRecognition, EventStatus, FaceAnnotation, FaceDatasetPhoto, FaceLabelStatus, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceCandidateResponse, FaceCandidateReview, FaceDatasetPhotoResponse, FaceModelResponse, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PhotoRecognitionResponse, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
@@ -117,6 +117,26 @@ def face_dataset_photo_response(session: Session, photo: FaceDatasetPhoto) -> Fa
         detection_completed_at=photo.detection_completed_at,
         detection_error=photo.detection_error,
         annotations=[FaceAnnotationResponse.model_validate(item) for item in annotations],
+    )
+
+
+def photo_recognition_response(
+    session: Session, recognition: EventPhotoRecognition
+) -> PhotoRecognitionResponse:
+    candidates = list(session.scalars(
+        select(FaceRecognitionCandidate)
+        .where(FaceRecognitionCandidate.recognition_id == recognition.id)
+        .order_by(FaceRecognitionCandidate.face_index)
+    ))
+    return PhotoRecognitionResponse(
+        id=recognition.id,
+        event_photo_id=recognition.event_photo_id,
+        model_version_id=recognition.model_version_id,
+        status=recognition.status,
+        image_width=recognition.image_width,
+        image_height=recognition.image_height,
+        error=recognition.error,
+        candidates=[FaceCandidateResponse.model_validate(item) for item in candidates],
     )
 
 
@@ -525,6 +545,17 @@ def permanently_delete_member(
         raise HTTPException(status_code=409, detail="자신의 계정은 영구 삭제할 수 없습니다.")
 
     photo_keys = list(session.scalars(select(EventPhoto.storage_key).where(EventPhoto.uploaded_by == member.id)))
+    uploaded_photo_ids = list(session.scalars(select(EventPhoto.id).where(EventPhoto.uploaded_by == member.id)))
+    recognition_ids = list(session.scalars(select(EventPhotoRecognition.id).where(
+        EventPhotoRecognition.event_photo_id.in_(uploaded_photo_ids)
+    ))) if uploaded_photo_ids else []
+    if recognition_ids:
+        session.query(FaceRecognitionCandidate).filter(
+            FaceRecognitionCandidate.recognition_id.in_(recognition_ids)
+        ).delete(synchronize_session=False)
+        session.query(EventPhotoRecognition).filter(
+            EventPhotoRecognition.id.in_(recognition_ids)
+        ).delete(synchronize_session=False)
     session.query(Event).filter_by(created_by=member.id).update({Event.created_by: actor.id}, synchronize_session=False)
     session.query(AttendanceRecord).filter_by(member_id=member.id).delete(synchronize_session=False)
     session.query(AttendanceRecord).filter_by(confirmed_by=member.id).update(
@@ -545,6 +576,30 @@ def permanently_delete_member(
     session.query(AttendanceAward).filter_by(member_id=member.id).delete(synchronize_session=False)
     session.query(AttendanceAward).filter_by(decided_by=member.id).update(
         {AttendanceAward.decided_by: None}, synchronize_session=False
+    )
+    session.query(FaceAnnotation).filter_by(member_id=member.id).update(
+        {FaceAnnotation.member_id: None, FaceAnnotation.label_status: FaceLabelStatus.UNKNOWN},
+        synchronize_session=False,
+    )
+    session.query(FaceRecognitionCandidate).filter_by(predicted_member_id=member.id).update(
+        {FaceRecognitionCandidate.predicted_member_id: None}, synchronize_session=False
+    )
+    session.query(FaceRecognitionCandidate).filter_by(reviewed_member_id=member.id).update(
+        {
+            FaceRecognitionCandidate.reviewed_member_id: None,
+            FaceRecognitionCandidate.review_status: FaceReviewStatus.REJECTED,
+        },
+        synchronize_session=False,
+    )
+    session.query(FaceRecognitionCandidate).filter_by(reviewed_by=member.id).update(
+        {FaceRecognitionCandidate.reviewed_by: None}, synchronize_session=False
+    )
+    session.query(FaceModelVersion).filter_by(created_by=member.id).update(
+        {FaceModelVersion.created_by: actor.id}, synchronize_session=False
+    )
+    session.query(FaceModelVersion).update({FaceModelVersion.is_active: False}, synchronize_session=False)
+    session.query(EventPhotoRecognition).filter_by(created_by=member.id).update(
+        {EventPhotoRecognition.created_by: actor.id}, synchronize_session=False
     )
     session.query(EventPhoto).filter_by(uploaded_by=member.id).delete(synchronize_session=False)
     session.query(MemberPosition).filter_by(member_id=member.id).delete(synchronize_session=False)
@@ -722,6 +777,17 @@ def delete_event(event_id: str, actor: Member = Depends(current_member), session
     if event.created_by != actor.id and actor.system_role not in (SystemRole.ADMIN, SystemRole.OPERATOR):
         raise HTTPException(status_code=403, detail="cannot delete another member's event")
     photo_keys = list(session.scalars(select(EventPhoto.storage_key).where(EventPhoto.event_id == event_id)))
+    photo_ids = list(session.scalars(select(EventPhoto.id).where(EventPhoto.event_id == event_id)))
+    recognition_ids = list(session.scalars(select(EventPhotoRecognition.id).where(
+        EventPhotoRecognition.event_photo_id.in_(photo_ids)
+    ))) if photo_ids else []
+    if recognition_ids:
+        session.query(FaceRecognitionCandidate).filter(
+            FaceRecognitionCandidate.recognition_id.in_(recognition_ids)
+        ).delete(synchronize_session=False)
+        session.query(EventPhotoRecognition).filter(
+            EventPhotoRecognition.id.in_(recognition_ids)
+        ).delete(synchronize_session=False)
     session.query(AttendanceRecord).filter_by(event_id=event_id).delete(synchronize_session=False)
     session.query(EventDutyAssignment).filter_by(event_id=event_id).delete(synchronize_session=False)
     session.query(EventDutyFulfillment).filter_by(event_id=event_id).delete(synchronize_session=False)
@@ -1030,11 +1096,262 @@ def update_face_annotation(
         member = session.get(Member, payload.member_id)
         if member is None or member.status in (MemberStatus.INACTIVE, MemberStatus.LEFT):
             raise HTTPException(status_code=409, detail="active member not found")
+        duplicate = session.scalar(select(FaceAnnotation).where(
+            FaceAnnotation.dataset_photo_id == photo_id,
+            FaceAnnotation.member_id == payload.member_id,
+            FaceAnnotation.label_status == FaceLabelStatus.LABELED,
+            FaceAnnotation.id != annotation.id,
+        ))
+        if duplicate is not None:
+            raise HTTPException(status_code=409, detail="한 사진에서 같은 회원을 두 번 지정할 수 없습니다.")
     annotation.member_id = payload.member_id
     annotation.label_status = payload.label_status
+    session.query(FaceModelVersion).filter_by(is_active=True).update(
+        {FaceModelVersion.is_active: False}, synchronize_session=False
+    )
     session.commit()
     session.refresh(annotation)
     return annotation
+
+
+@app.post("/face-models/train", response_model=FaceModelResponse)
+def train_face_model(
+    actor: Member = Depends(require_roles(SystemRole.ADMIN)), session: Session = Depends(get_session)
+) -> FaceModelVersion:
+    ensure_face_labeling_enabled()
+    rows = session.execute(
+        select(FaceAnnotation, FaceDatasetPhoto)
+        .join(FaceDatasetPhoto, FaceDatasetPhoto.id == FaceAnnotation.dataset_photo_id)
+        .where(
+            FaceAnnotation.label_status == FaceLabelStatus.LABELED,
+            FaceAnnotation.member_id.is_not(None),
+            FaceAnnotation.member_id.in_(select(Member.id).where(
+                Member.status.in_((MemberStatus.ACTIVE, MemberStatus.RESTING))
+            )),
+        )
+    ).all()
+    image_cache: dict[str, object] = {}
+    examples = []
+    for annotation, photo in rows:
+        if photo.id not in image_cache:
+            path = resolve_source_photo(face_dataset_path(), photo.source_filename)
+            image_cache[photo.id] = cv2.imread(str(path))
+        image = image_cache[photo.id]
+        if image is None:
+            continue
+        face = DetectedFace(
+            annotation.x, annotation.y, annotation.width, annotation.height, annotation.confidence
+        )
+        examples.append((annotation.member_id, normalized_face_crop(image, face)))
+    model = FaceModelVersion(
+        algorithm="LBPH",
+        status=FaceModelStatus.TRAINING,
+        member_count=0,
+        training_face_count=0,
+        distance_threshold=75.0,
+        metrics_json="{}",
+        is_active=False,
+        created_by=actor.id,
+    )
+    session.add(model)
+    session.flush()
+    try:
+        artifact_filename, metrics = train_lbph_model(examples, face_model_artifact_path(), model.id)
+    except (FileNotFoundError, ValueError, cv2.error) as error:
+        session.rollback()
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    session.query(FaceModelVersion).update({FaceModelVersion.is_active: False}, synchronize_session=False)
+    model.artifact_filename = artifact_filename
+    model.status = FaceModelStatus.READY
+    model.member_count = len(metrics["member_face_counts"])
+    model.training_face_count = int(metrics["training_face_count"])
+    model.metrics_json = json.dumps(metrics, ensure_ascii=False, sort_keys=True)
+    model.is_active = True
+    session.commit()
+    session.refresh(model)
+    return model
+
+
+@app.get("/face-models/active", response_model=FaceModelResponse)
+def get_active_face_model(
+    _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> FaceModelVersion:
+    model = session.scalar(select(FaceModelVersion).where(
+        FaceModelVersion.is_active.is_(True), FaceModelVersion.status == FaceModelStatus.READY
+    ))
+    if model is None:
+        raise HTTPException(status_code=404, detail="학습된 얼굴 인식 모델이 없습니다.")
+    return model
+
+
+@app.post("/photos/{photo_id}/recognitions", response_model=PhotoRecognitionResponse)
+def recognize_event_photo(
+    photo_id: str,
+    actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> PhotoRecognitionResponse:
+    photo = session.get(EventPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="photo not found")
+    model = session.scalar(select(FaceModelVersion).where(
+        FaceModelVersion.is_active.is_(True), FaceModelVersion.status == FaceModelStatus.READY
+    ))
+    if model is None or model.artifact_filename is None:
+        raise HTTPException(status_code=409, detail="먼저 얼굴 라벨링과 모델 학습을 완료해주세요.")
+    existing = session.scalar(select(EventPhotoRecognition).where(
+        EventPhotoRecognition.event_photo_id == photo.id,
+        EventPhotoRecognition.model_version_id == model.id,
+    ))
+    if existing is not None and existing.status == FaceRecognitionStatus.READY:
+        return photo_recognition_response(session, existing)
+    if existing is not None:
+        recognition = existing
+        session.query(FaceRecognitionCandidate).filter_by(recognition_id=recognition.id).delete(
+            synchronize_session=False
+        )
+        recognition.status = FaceRecognitionStatus.PROCESSING
+        recognition.error = None
+    else:
+        recognition = EventPhotoRecognition(
+            event_photo_id=photo.id,
+            model_version_id=model.id,
+            status=FaceRecognitionStatus.PROCESSING,
+            created_by=actor.id,
+        )
+        session.add(recognition)
+    session.flush()
+    try:
+        image = decode_image(photo_storage().read(photo.storage_key))
+        recognition.image_height, recognition.image_width = image.shape[:2]
+        faces = detect_faces_in_image(image, face_detector_model_path())
+        predictions = predict_lbph_faces(
+            image, faces, face_model_artifact_path(), model.artifact_filename, model.distance_threshold
+        )
+        for index, (face, member_id, distance) in enumerate(predictions):
+            session.add(FaceRecognitionCandidate(
+                recognition_id=recognition.id,
+                face_index=index,
+                x=face.x,
+                y=face.y,
+                width=face.width,
+                height=face.height,
+                detection_confidence=face.confidence,
+                predicted_member_id=member_id,
+                distance=distance,
+            ))
+        recognition.status = FaceRecognitionStatus.READY
+        recognition.error = None
+        session.commit()
+    except Exception as error:
+        logger.exception("face recognition failed", extra={"photo_id": photo.id})
+        recognition.status = FaceRecognitionStatus.FAILED
+        recognition.error = str(error)
+        session.commit()
+    return photo_recognition_response(session, recognition)
+
+
+@app.get("/events/{event_id}/recognitions", response_model=list[PhotoRecognitionResponse])
+def list_event_recognitions(
+    event_id: str,
+    _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> list[PhotoRecognitionResponse]:
+    if session.get(Event, event_id) is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    recognitions = list(session.scalars(
+        select(EventPhotoRecognition)
+        .join(EventPhoto, EventPhoto.id == EventPhotoRecognition.event_photo_id)
+        .where(EventPhoto.event_id == event_id)
+        .order_by(EventPhotoRecognition.created_at.desc())
+    ))
+    return [photo_recognition_response(session, item) for item in recognitions]
+
+
+@app.put(
+    "/recognitions/{recognition_id}/candidates/{candidate_id}",
+    response_model=FaceCandidateResponse,
+)
+def review_face_candidate(
+    recognition_id: str,
+    candidate_id: str,
+    payload: FaceCandidateReview,
+    actor: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> FaceRecognitionCandidate:
+    candidate = session.get(FaceRecognitionCandidate, candidate_id)
+    if candidate is None or candidate.recognition_id != recognition_id:
+        raise HTTPException(status_code=404, detail="face candidate not found")
+    if payload.member_id is not None:
+        member = session.get(Member, payload.member_id)
+        if member is None or member.status != MemberStatus.ACTIVE:
+            raise HTTPException(status_code=409, detail="활동 중인 회원만 출석 후보로 확인할 수 있습니다.")
+        duplicate = session.scalar(select(FaceRecognitionCandidate).where(
+            FaceRecognitionCandidate.recognition_id == recognition_id,
+            FaceRecognitionCandidate.reviewed_member_id == payload.member_id,
+            FaceRecognitionCandidate.review_status == FaceReviewStatus.CONFIRMED,
+            FaceRecognitionCandidate.id != candidate.id,
+        ))
+        if duplicate is not None:
+            raise HTTPException(status_code=409, detail="한 사진에서 같은 회원을 두 번 확인할 수 없습니다.")
+    candidate.review_status = payload.review_status
+    candidate.reviewed_member_id = payload.member_id
+    candidate.reviewed_by = actor.id
+    candidate.reviewed_at = datetime.now(timezone.utc)
+    session.commit()
+    session.refresh(candidate)
+    return candidate
+
+
+@app.post("/recognitions/{recognition_id}/stage-attendance")
+def stage_recognized_attendance(
+    recognition_id: str,
+    _: Member = Depends(require_roles(SystemRole.ADMIN, SystemRole.OPERATOR)),
+    session: Session = Depends(get_session),
+) -> dict[str, int | str]:
+    recognition = session.get(EventPhotoRecognition, recognition_id)
+    if recognition is None:
+        raise HTTPException(status_code=404, detail="recognition not found")
+    if recognition.status != FaceRecognitionStatus.READY:
+        raise HTTPException(status_code=409, detail="완료된 얼굴 인식 결과만 출석으로 전달할 수 있습니다.")
+    pending = session.query(FaceRecognitionCandidate).filter_by(
+        recognition_id=recognition.id, review_status=FaceReviewStatus.PENDING
+    ).count()
+    if pending:
+        raise HTTPException(status_code=409, detail=f"검토하지 않은 얼굴 후보가 {pending}명 있습니다.")
+    photo = session.get(EventPhoto, recognition.event_photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="photo not found")
+    event = session.get(Event, photo.event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    ensure_event_is_not_future(event)
+    member_ids = set(session.scalars(select(FaceRecognitionCandidate.reviewed_member_id).where(
+        FaceRecognitionCandidate.recognition_id == recognition.id,
+        FaceRecognitionCandidate.review_status == FaceReviewStatus.CONFIRMED,
+        FaceRecognitionCandidate.reviewed_member_id.is_not(None),
+    )))
+    if not member_ids:
+        raise HTTPException(status_code=422, detail="확인된 참석 후보가 없습니다.")
+    staged = 0
+    skipped_confirmed = 0
+    for member_id in member_ids:
+        record = session.scalar(select(AttendanceRecord).where(
+            AttendanceRecord.event_id == event.id, AttendanceRecord.member_id == member_id
+        ))
+        if record is not None and record.confirmed_at is not None:
+            skipped_confirmed += 1
+            continue
+        if record is None:
+            record = AttendanceRecord(event_id=event.id, member_id=member_id)
+            session.add(record)
+        record.status = AttendanceStatus.PRESENT
+        record.source = AttendanceSource.FACE_REVIEW
+        record.confirmed_by = None
+        record.confirmed_at = None
+        staged += 1
+    session.commit()
+    return {"event_id": event.id, "staged": staged, "skipped_confirmed": skipped_confirmed}
 
 
 @app.get("/statistics/attendance")
