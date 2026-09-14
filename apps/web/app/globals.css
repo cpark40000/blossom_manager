@@ -162,11 +162,14 @@ nav .active{color:#e11d48;font-weight:700}
 .face-labeling-summary .button{justify-self:start}
 .face-model-status{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #e2e8f0;padding-top:10px;color:#475569;font-size:11px}
 .face-labeling-summary .model-quality{margin:-3px 0 0;color:#166534;font-size:11px}
+.face-labeling-summary .model-quality.warning{color:#b45309}
+.face-labeling-summary .training-hint{color:#b45309;font-size:10px}
 .label-coverage{border-top:1px solid #e2e8f0;padding-top:10px;font-size:11px}
 .label-coverage summary{cursor:pointer;font-weight:700}
 .label-coverage div{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .label-coverage span{border-radius:999px;background:#fee2e2;color:#9f1239;padding:4px 7px}
-.label-coverage span.ready{background:#dcfce7;color:#166534}
+.label-coverage span.ready{background:#fef3c7;color:#92400e}
+.label-coverage span.validated{background:#dcfce7;color:#166534}
 .label-backup-button{justify-self:start;border:0;background:transparent;color:#475569;padding:2px 0;text-decoration:underline;font-size:11px;cursor:pointer}
 .labeling-navigation{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin:16px 0 8px}
 .labeling-navigation button{border:0;border-radius:8px;background:#e2e8f0;padding:8px 12px;font-weight:700}
