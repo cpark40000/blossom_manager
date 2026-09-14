@@ -121,6 +121,10 @@ nav .active{color:#e11d48;font-weight:700}
 .stats-list strong{color:#e11d48}
 .stats-list .duty-stat{grid-template-columns:80px 1fr}
 .duty-stat span{font-size:12px;color:#64748b}
+.stats-list.duty-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.stats-list.duty-stats .duty-stat{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;border-radius:9px;padding:9px 8px;font-size:11px}
+.duty-stats .duty-stat b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.duty-stats .duty-stat span{flex:none;font-size:10px}
 .helper-title{margin:24px 0 10px;font-size:17px}
 .helper-title span{color:#e11d48}
 .candidate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
