@@ -223,12 +223,13 @@ nav .active{color:#e11d48;font-weight:700}
 .recognition-summary p{margin:8px 0 0}
 .recognition-legend{display:flex;justify-content:flex-end;gap:10px;margin:11px 2px -8px;color:#16a34a;font-size:9px;font-weight:800}
 .recognition-legend span:last-child{color:#d97706}
-.recognition-face-box{position:absolute;z-index:2;border:2px solid;border-radius:5px;background:transparent;padding:0;box-shadow:0 0 0 1px #fff8}
-.recognition-face-box.recognized{border-color:#22c55e}
-.recognition-face-box.needs-review{border-color:#f59e0b}
-.recognition-face-box.selected{box-shadow:0 0 0 3px #fff,0 0 0 6px #2563eb}
-.recognition-face-box span{position:absolute;top:-20px;left:-2px;max-width:86px;overflow:hidden;border-radius:4px;background:#16a34a;color:#fff;padding:2px 5px;font-size:9px;font-weight:800;line-height:15px;text-overflow:ellipsis;white-space:nowrap}
-.recognition-face-box.needs-review span{background:#d97706}
+.recognition-face-box{position:absolute;z-index:2;border:1px solid;border-radius:3px;background:transparent;padding:0;box-shadow:none}
+.recognition-face-box.recognized{border-color:#22c55ecc}
+.recognition-face-box.needs-review{border-color:#f59e0bcc}
+.recognition-face-box.selected{z-index:4;border:2px solid #2563eb;box-shadow:0 0 0 1px #fff}
+.recognition-face-box span{position:absolute;top:1px;left:1px;display:flex;min-width:13px;height:13px;align-items:center;justify-content:center;border-radius:999px;background:#16a34ae6;color:#fff;padding:0 3px;font-size:7px;font-weight:800;line-height:13px;white-space:nowrap}
+.recognition-face-box.needs-review span{background:#d97706e6}
+.recognition-face-box em{position:absolute;bottom:-18px;left:50%;z-index:5;max-width:90px;transform:translateX(-50%);overflow:hidden;border-radius:4px;background:#2563eb;color:#fff;padding:2px 5px;font-size:8px;font-style:normal;font-weight:800;line-height:13px;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 1px 3px #0f172a55}
 .recognition-result-section{margin-top:18px}
 .recognition-result-section h2,.candidate-member-section h2{display:flex;align-items:baseline;gap:6px;margin:0 0 10px}
 .recognition-result-section h2 small,.candidate-member-section h2 small{color:#64748b;font-size:11px}

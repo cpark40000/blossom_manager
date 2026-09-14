@@ -104,7 +104,6 @@ export default function RecognitionReviewPage() {
 
   function focusCandidate(candidateId: string) {
     setSelectedCandidateId(candidateId);
-    requestAnimationFrame(() => document.getElementById(`face-candidate-${candidateId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
   }
 
   async function reviewCandidate(candidate: Candidate, memberId: string | null) {
@@ -172,6 +171,7 @@ export default function RecognitionReviewPage() {
   });
   const manualCandidates = recognition.candidates.filter(candidate => candidate.is_manual && candidateMemberId(candidate));
   const automaticallyRecognizedCount = detectedCandidates.filter(candidate => candidate.predicted_member_id).length;
+  const faceNumberById = Object.fromEntries(detectedCandidates.map((candidate, index) => [candidate.id, index + 1]));
   return <main><header><h1>참석 후보 검토</h1></header>
     <section className="card recognition-summary"><strong>{formatEventDate(event.start_at)} · {event.title}</strong><p>감지된 얼굴 {detectedCandidates.length}명 · 자동 인식 {automaticallyRecognizedCount}명</p><p>이름 확인 필요 {needsReviewCandidates.length}명 · 최종 참석 후보 {selectedMemberIds.length}명</p><p>참석 인원을 확인하고 확정 해주세요.</p></section>
     <div className="recognition-legend"><span>● 이름 인식</span><span>● 이름 확인 필요</span></div>
@@ -180,23 +180,24 @@ export default function RecognitionReviewPage() {
       {detectedCandidates.map(candidate => {
         const member = memberById[candidateMemberId(candidate) ?? ""];
         const needsReview = !member || AMBIGUOUS_MEMBER_NAMES.has(member.name);
-        return <button className={`recognition-face-box ${needsReview ? "needs-review" : "recognized"} ${selectedCandidateId === candidate.id ? "selected" : ""}`} type="button" key={candidate.id} aria-label={`${member?.name ?? "이름 확인 필요"} 얼굴`} onClick={() => focusCandidate(candidate.id)} style={{
+        const faceNumber = faceNumberById[candidate.id];
+        return <button className={`recognition-face-box ${needsReview ? "needs-review" : "recognized"} ${selectedCandidateId === candidate.id ? "selected" : ""}`} type="button" key={candidate.id} aria-label={`${faceNumber}번 ${member?.name ?? "이름 확인 필요"} 얼굴`} onClick={() => focusCandidate(candidate.id)} style={{
           left: `${candidate.x / imageWidth * 100}%`,
           top: `${candidate.y / imageHeight * 100}%`,
           width: `${candidate.width / imageWidth * 100}%`,
           height: `${candidate.height / imageHeight * 100}%`,
-        }}><span>{member?.name ?? "?"}</span></button>;
+        }}><span>{faceNumber}{needsReview ? "?" : ""}</span>{selectedCandidateId === candidate.id && <em>{member?.name ?? "이름 확인 필요"}</em>}</button>;
       })}
     </div>
 
     <section className="recognition-result-section"><h2>인식된 회원 <small>{recognizedCandidates.length}명</small></h2><div className="recognition-face-grid">{recognizedCandidates.map(candidate => {
       const member = memberById[candidateMemberId(candidate) ?? ""];
-      return <article id={`face-candidate-${candidate.id}`} className={selectedCandidateId === candidate.id ? "selected" : ""} key={candidate.id} onClick={() => setSelectedCandidateId(candidate.id)}><FaceCrop candidate={candidate} imageUrl={imageUrl} imageWidth={imageWidth} imageHeight={imageHeight} /><strong>{member?.name}</strong><button type="button" aria-label={`${member?.name} 후보 제외`} disabled={savingSelection} onClick={click => { click.stopPropagation(); reviewCandidate(candidate, null); }}>×</button></article>;
+      return <article id={`face-candidate-${candidate.id}`} className={selectedCandidateId === candidate.id ? "selected" : ""} key={candidate.id} onClick={() => setSelectedCandidateId(candidate.id)}><FaceCrop candidate={candidate} imageUrl={imageUrl} imageWidth={imageWidth} imageHeight={imageHeight} /><strong>{faceNumberById[candidate.id]}. {member?.name}</strong><button type="button" aria-label={`${member?.name} 후보 제외`} disabled={savingSelection} onClick={click => { click.stopPropagation(); reviewCandidate(candidate, null); }}>×</button></article>;
     })}</div></section>
 
     {needsReviewCandidates.length > 0 && <section className="recognition-result-section needs-review"><h2>이름 확인 필요 <small>{needsReviewCandidates.length}명</small></h2><p className="muted">얼굴을 확인하고 회원 이름을 지정해주세요.</p><div className="recognition-review-grid">{needsReviewCandidates.map(candidate => {
       const currentMember = memberById[candidateMemberId(candidate) ?? ""];
-      return <article id={`face-candidate-${candidate.id}`} className={selectedCandidateId === candidate.id ? "selected" : ""} key={candidate.id} onClick={() => setSelectedCandidateId(candidate.id)}><FaceCrop candidate={candidate} imageUrl={imageUrl} imageWidth={imageWidth} imageHeight={imageHeight} /><div><span>{currentMember && AMBIGUOUS_MEMBER_NAMES.has(currentMember.name) ? "쌍둥이 확인 필요" : "이름 미확인"}</span><select aria-label="얼굴 회원 지정" value={currentMember?.id ?? ""} disabled={savingSelection} onClick={click => click.stopPropagation()} onChange={change => reviewCandidate(candidate, change.target.value || null)}><option value="">회원 선택</option>{members.map(member => <option value={member.id} key={member.id} disabled={selectedMemberIds.includes(member.id) && member.id !== currentMember?.id}>{member.name}</option>)}</select></div></article>;
+      return <article id={`face-candidate-${candidate.id}`} className={selectedCandidateId === candidate.id ? "selected" : ""} key={candidate.id} onClick={() => setSelectedCandidateId(candidate.id)}><FaceCrop candidate={candidate} imageUrl={imageUrl} imageWidth={imageWidth} imageHeight={imageHeight} /><div><span>{faceNumberById[candidate.id]}. {currentMember && AMBIGUOUS_MEMBER_NAMES.has(currentMember.name) ? "쌍둥이 확인 필요" : "이름 미확인"}</span><select aria-label="얼굴 회원 지정" value={currentMember?.id ?? ""} disabled={savingSelection} onClick={click => click.stopPropagation()} onChange={change => reviewCandidate(candidate, change.target.value || null)}><option value="">회원 선택</option>{members.map(member => <option value={member.id} key={member.id} disabled={selectedMemberIds.includes(member.id) && member.id !== currentMember?.id}>{member.name}</option>)}</select></div></article>;
     })}</div></section>}
 
     {manualCandidates.length > 0 && <section className="recognition-result-section"><h2>직접 추가한 회원 <small>{manualCandidates.length}명</small></h2><div className="candidate-member-grid">{manualCandidates.map(candidate => {
