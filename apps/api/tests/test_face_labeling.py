@@ -87,6 +87,31 @@ def test_admin_can_import_detect_and_label_but_member_cannot(tmp_path, monkeypat
         assert detected.json()["detected"] == 1
         photo = client.get("/face-labeling/photos", headers=admin_headers).json()[0]
         annotation = photo["annotations"][0]
+        monkeypatch.setattr(main, "collect_face_training_examples", lambda *_: [])
+        monkeypatch.setattr(
+            main,
+            "train_sface_model",
+            lambda *_: (
+                "suggestions.sface.json",
+                {
+                    "algorithm": "SFACE_CENTROID",
+                    "validation": {"recommended_threshold": 0.3},
+                },
+            ),
+        )
+        monkeypatch.setattr(
+            main,
+            "predict_sface_faces",
+            lambda _image, faces, *_: [(face, member.id, 0.1) for face in faces],
+        )
+        assert client.post("/face-labeling/suggestions", headers=member_headers).status_code == 403
+        suggestions = client.post("/face-labeling/suggestions", headers=admin_headers)
+        assert suggestions.status_code == 200
+        assert suggestions.json()["suggestions"] == [{
+            "annotation_id": annotation["id"],
+            "predicted_member_id": member.id,
+            "distance": 0.1,
+        }]
         manual = client.post(
             f"/face-labeling/photos/{photo['id']}/annotations",
             headers=admin_headers,

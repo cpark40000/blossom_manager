@@ -1,6 +1,6 @@
 "use client";
 
-import { PointerEvent as ReactPointerEvent, useEffect, useMemo, useState } from "react";
+import { PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import BottomNav from "../components/BottomNav";
 import { ApiError, apiFetch, apiFetchBlob, Member } from "../lib/api";
@@ -28,6 +28,12 @@ type DatasetPhoto = {
   annotations: Annotation[];
 };
 type FaceModel = { id: string; algorithm: string; member_count: number; training_face_count: number; distance_threshold: number; metrics_json: string; is_active: boolean };
+type LabelSuggestion = { predicted_member_id: string | null; distance: number };
+type LabelSuggestionBatch = {
+  algorithm: string;
+  distance_threshold: number;
+  suggestions: { annotation_id: string; predicted_member_id: string | null; distance: number }[];
+};
 type ModelValidation = {
   validation_samples: number;
   top1_accuracy: number | null;
@@ -51,6 +57,10 @@ export default function FaceLabelingPage() {
   const [drawingMode, setDrawingMode] = useState(false);
   const [draftBox, setDraftBox] = useState<{ startX: number; startY: number; endX: number; endY: number } | null>(null);
   const [recentMemberIds, setRecentMemberIds] = useState<string[]>([]);
+  const [suggestions, setSuggestions] = useState<Record<string, LabelSuggestion>>({});
+  const [suggestionsLoaded, setSuggestionsLoaded] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const suggestionRequest = useRef<Promise<void> | null>(null);
 
   async function load() {
     try {
@@ -125,6 +135,17 @@ export default function FaceLabelingPage() {
       .filter((member): member is Member => member !== undefined)
       .filter(member => !usedMemberIds.has(member.id));
   }, [currentPhoto, members, quickMemberIds, selectedFace]);
+  const selectedSuggestion = selectedFace ? suggestions[selectedFace.id] : undefined;
+  const suggestedMember = selectedSuggestion?.predicted_member_id
+    ? members.find(member => member.id === selectedSuggestion.predicted_member_id)
+    : undefined;
+  const suggestedMemberAlreadyUsed = Boolean(
+    currentPhoto && suggestedMember && currentPhoto.annotations.some(face =>
+      face.id !== selectedFace?.id
+      && face.label_status === "LABELED"
+      && face.member_id === suggestedMember.id
+    )
+  );
   const modelQuality = useMemo(() => {
     if (!model) return null;
     try { return JSON.parse(model.metrics_json).validation as ModelValidation; }
@@ -179,6 +200,11 @@ export default function FaceLabelingPage() {
         annotations: photo.annotations.map(face => face.id === updated.id ? updated : face),
       } : photo));
       setModel(null);
+      setSuggestions(current => {
+        const next = { ...current };
+        delete next[updated.id];
+        return next;
+      });
       if (memberId) {
         setRecentMemberIds(current => {
           const next = [memberId, ...current.filter(id => id !== memberId)].slice(0, 8);
@@ -188,6 +214,32 @@ export default function FaceLabelingPage() {
       }
       setSelectedFaceId(currentPhoto.annotations.find(face => face.id !== updated.id && face.label_status === "UNLABELED")?.id ?? updated.id);
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "라벨을 저장하지 못했습니다."); }
+  }
+
+  async function loadSuggestions(force = false) {
+    if (suggestionRequest.current || (!force && suggestionsLoaded) || trainingReadyCount < 2) return;
+    setSuggesting(true);
+    setMessage("");
+    const request = apiFetch<LabelSuggestionBatch>("/face-labeling/suggestions", { method: "POST" })
+      .then(batch => {
+        setSuggestions(Object.fromEntries(batch.suggestions.map(item => [item.annotation_id, {
+          predicted_member_id: item.predicted_member_id,
+          distance: item.distance,
+        }])));
+        setSuggestionsLoaded(true);
+      })
+      .catch(cause => setMessage(cause instanceof Error ? cause.message : "예상 이름을 계산하지 못했습니다."))
+      .finally(() => {
+        setSuggesting(false);
+        suggestionRequest.current = null;
+      });
+    suggestionRequest.current = request;
+    await request;
+  }
+
+  function selectFace(faceId: string) {
+    setSelectedFaceId(faceId);
+    if (!suggestionsLoaded && !suggesting) void loadSuggestions();
   }
 
   function move(offset: number) {
@@ -324,16 +376,16 @@ export default function FaceLabelingPage() {
           aria-label={`${index + 1}번 얼굴`}
           className={`face-box ${face.label_status.toLowerCase()}${selectedFaceId === face.id ? " selected" : ""}`}
           style={{ left: `${face.x / currentPhoto.width * 100}%`, top: `${face.y / currentPhoto.height * 100}%`, width: `${face.width / currentPhoto.width * 100}%`, height: `${face.height / currentPhoto.height * 100}%` }}
-          onClick={() => setSelectedFaceId(face.id)}
+          onClick={() => selectFace(face.id)}
         ><span>{index + 1}</span></button>)}
         {drawingMode && <div className="face-drawing-layer" onPointerDown={beginBox} onPointerMove={moveBox} onPointerUp={finishBox} />}
         {draftBox && <div className="face-box draft" style={{ left: `${Math.min(draftBox.startX, draftBox.endX) / currentPhoto.width * 100}%`, top: `${Math.min(draftBox.startY, draftBox.endY) / currentPhoto.height * 100}%`, width: `${Math.abs(draftBox.endX - draftBox.startX) / currentPhoto.width * 100}%`, height: `${Math.abs(draftBox.endY - draftBox.startY) / currentPhoto.height * 100}%` }} />}
       </div>
-      {selectedFace && <div className="quick-face-labels"><b>선택한 얼굴 빠른 지정 · 숫자키 1~8</b><div>{selectedQuickMembers.map((member, index) => <button type="button" key={member.id} onClick={() => updateLabel(selectedFace, `member:${member.id}`)}><kbd>{index + 1}</kbd>{member.name}</button>)}<button type="button" onClick={() => updateLabel(selectedFace, "UNKNOWN")}><kbd>U</kbd>미확인</button><button type="button" onClick={() => updateLabel(selectedFace, "IGNORE")}><kbd>X</kbd>제외</button></div></div>}
+      {selectedFace && <div className="quick-face-labels"><b>선택한 얼굴 빠른 지정 · 숫자키 1~8</b>{suggesting && <small>현재 라벨로 예상 이름을 계산하는 중…</small>}{!suggesting && suggestedMember && !suggestedMemberAlreadyUsed && <button className="predicted-label-button" type="button" onClick={() => updateLabel(selectedFace, `member:${suggestedMember.id}`)}>★ 예상 이름: {suggestedMember.name}</button>}{!suggesting && suggestionsLoaded && selectedSuggestion?.predicted_member_id === null && <small>신뢰 기준을 통과한 예상 이름이 없습니다.</small>}{!suggesting && suggestedMemberAlreadyUsed && <small>예상 회원이 이 사진의 다른 얼굴에 이미 지정되어 있습니다.</small>}<div>{selectedQuickMembers.map((member, index) => <button type="button" key={member.id} onClick={() => updateLabel(selectedFace, `member:${member.id}`)}><kbd>{index + 1}</kbd>{member.name}</button>)}<button type="button" onClick={() => updateLabel(selectedFace, "UNKNOWN")}><kbd>U</kbd>미확인</button><button type="button" onClick={() => updateLabel(selectedFace, "IGNORE")}><kbd>X</kbd>제외</button></div>{suggestionsLoaded && <button className="refresh-label-suggestions" type="button" disabled={suggesting} onClick={() => loadSuggestions(true)}>현재 라벨로 예상 이름 다시 계산</button>}</div>}
       <div className="face-label-list">{currentPhoto.annotations.map((face, index) => {
         const value = face.member_id ? `member:${face.member_id}` : face.label_status;
         const usedMemberIds = new Set(currentPhoto.annotations.filter(item => item.id !== face.id && item.label_status === "LABELED" && item.member_id).map(item => item.member_id));
-        return <div className={selectedFaceId === face.id ? "selected" : ""} key={face.id} onClick={() => setSelectedFaceId(face.id)}><span>얼굴 {index + 1}{face.is_manual ? " · 수동" : ""}</span><select value={value} onChange={event => updateLabel(face, event.target.value)}><option value="UNLABELED">이름 선택</option>{members.map(member => <option disabled={usedMemberIds.has(member.id)} value={`member:${member.id}`} key={member.id}>{member.name}</option>)}<option value="UNKNOWN">미확인</option><option value="IGNORE">제외</option></select>{face.is_manual && <button className="manual-face-delete" type="button" onClick={() => deleteManualFace(face)}>삭제</button>}</div>;
+        return <div className={selectedFaceId === face.id ? "selected" : ""} key={face.id} onClick={() => selectFace(face.id)}><span>얼굴 {index + 1}{face.is_manual ? " · 수동" : ""}</span><select value={value} onChange={event => updateLabel(face, event.target.value)}><option value="UNLABELED">이름 선택</option>{members.map(member => <option disabled={usedMemberIds.has(member.id)} value={`member:${member.id}`} key={member.id}>{member.name}</option>)}<option value="UNKNOWN">미확인</option><option value="IGNORE">제외</option></select>{face.is_manual && <button className="manual-face-delete" type="button" onClick={() => deleteManualFace(face)}>삭제</button>}</div>;
       })}</div>
       {currentPhoto.detection_completed_at && currentPhoto.annotations.length === 0 && <p className="empty">이 사진에서는 얼굴을 찾지 못했습니다.</p>}
     </>}

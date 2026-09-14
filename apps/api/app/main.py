@@ -3,6 +3,8 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 import json
 import logging
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -22,7 +24,7 @@ from app.face_labeling import DetectedFace, FaceEmbeddingExample, create_sface_r
 from app.awards import AwardAttendance, AwardEvent, AwardMember, award_period_bounds, calculate_award_scores, rank_award_candidates
 from app.calendar_days import calendar_special_days
 from app.models import Account, AccountStatus, AttendanceAward, AttendanceRecord, AttendanceSource, AttendanceStatus, AwardType, DefaultDutyAssignment, DutyType, Event, EventDutyAssignment, EventDutyFulfillment, EventPhoto, EventPhotoRecognition, EventStatus, FaceAnnotation, FaceDatasetPhoto, FaceLabelStatus, FaceModelStatus, FaceModelVersion, FaceRecognitionCandidate, FaceRecognitionStatus, FaceReviewStatus, Member, MemberPosition, MemberStatus, Position, SystemRole, Venue
-from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationCreate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceCandidateResponse, FaceCandidateReview, FaceDatasetPhotoResponse, FaceModelResponse, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PhotoRecognitionResponse, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
+from app.schemas import AttendanceBatch, AwardDecision, DutyFulfillmentCreate, DutyFulfillmentResponse, DutyMembers, DutyOverview, EventCreate, EventPhotoResponse, EventResponse, EventUpdate, FaceAnnotationCreate, FaceAnnotationResponse, FaceAnnotationUpdate, FaceCandidateResponse, FaceCandidateReview, FaceDatasetPhotoResponse, FaceLabelSuggestionBatchResponse, FaceLabelSuggestionResponse, FaceModelResponse, LoginRequest, MemberAccountCreate, MemberAccountResponse, MemberCreate, MemberPositionSet, MemberResponse, MemberUpdate, PasswordChange, PhotoRecognitionResponse, PositionCreate, PositionResponse, PositionUpdate, SessionResponse, TokenResponse, VenueCreate, VenueResponse
 from app.security import create_access_token, hash_password, read_access_token, verify_password
 from app.statistics import calculate_attendance_rate
 from app.storage import photo_storage
@@ -1342,11 +1344,7 @@ def export_face_labels(
     )
 
 
-@app.post("/face-models/train", response_model=FaceModelResponse)
-def train_face_model(
-    actor: Member = Depends(require_roles(SystemRole.ADMIN)), session: Session = Depends(get_session)
-) -> FaceModelVersion:
-    ensure_face_labeling_enabled()
+def collect_face_training_examples(session: Session) -> list[FaceEmbeddingExample]:
     rows = session.execute(
         select(FaceAnnotation, FaceDatasetPhoto)
         .join(FaceDatasetPhoto, FaceDatasetPhoto.id == FaceAnnotation.dataset_photo_id)
@@ -1379,6 +1377,84 @@ def train_face_model(
             photo_id=photo.id,
             embedding=sface_embedding(image, face, face_recognizer_model_path(), recognizer),
         ))
+    return examples
+
+
+@app.post("/face-labeling/suggestions", response_model=FaceLabelSuggestionBatchResponse)
+def suggest_face_labels(
+    _: Member = Depends(require_roles(SystemRole.ADMIN)),
+    session: Session = Depends(get_session),
+) -> FaceLabelSuggestionBatchResponse:
+    ensure_face_labeling_enabled()
+    examples = collect_face_training_examples(session)
+    try:
+        with TemporaryDirectory(prefix="blossom-face-suggestions-") as temporary_directory:
+            artifact_directory = Path(temporary_directory)
+            artifact_filename, metrics = train_sface_model(
+                examples, artifact_directory, "suggestions"
+            )
+            distance_threshold = float(metrics["validation"]["recommended_threshold"])
+            rows = session.execute(
+                select(FaceAnnotation, FaceDatasetPhoto)
+                .join(FaceDatasetPhoto, FaceDatasetPhoto.id == FaceAnnotation.dataset_photo_id)
+                .where(FaceAnnotation.label_status == FaceLabelStatus.UNLABELED)
+                .order_by(FaceDatasetPhoto.source_filename, FaceAnnotation.face_index)
+            ).all()
+            annotations_by_photo: dict[str, tuple[FaceDatasetPhoto, list[FaceAnnotation]]] = {}
+            for annotation, photo in rows:
+                annotations_by_photo.setdefault(photo.id, (photo, []))[1].append(annotation)
+
+            suggestions = []
+            for photo, annotations in annotations_by_photo.values():
+                path = resolve_source_photo(face_dataset_path(), photo.source_filename)
+                image = cv2.imread(str(path))
+                if image is None:
+                    continue
+                detected_faces = detect_faces(path, face_detector_model_path())
+                faces = [
+                    match_detected_face(
+                        DetectedFace(
+                            annotation.x,
+                            annotation.y,
+                            annotation.width,
+                            annotation.height,
+                            annotation.confidence,
+                        ),
+                        detected_faces,
+                    )
+                    for annotation in annotations
+                ]
+                predictions = predict_sface_faces(
+                    image,
+                    faces,
+                    face_recognizer_model_path(),
+                    artifact_directory,
+                    artifact_filename,
+                    distance_threshold,
+                )
+                suggestions.extend(
+                    FaceLabelSuggestionResponse(
+                        annotation_id=annotation.id,
+                        predicted_member_id=member_id,
+                        distance=distance,
+                    )
+                    for annotation, (_, member_id, distance) in zip(annotations, predictions)
+                )
+    except (FileNotFoundError, ValueError, cv2.error) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return FaceLabelSuggestionBatchResponse(
+        algorithm=str(metrics["algorithm"]),
+        distance_threshold=distance_threshold,
+        suggestions=suggestions,
+    )
+
+
+@app.post("/face-models/train", response_model=FaceModelResponse)
+def train_face_model(
+    actor: Member = Depends(require_roles(SystemRole.ADMIN)), session: Session = Depends(get_session)
+) -> FaceModelVersion:
+    ensure_face_labeling_enabled()
+    examples = collect_face_training_examples(session)
     model = FaceModelVersion(
         algorithm="SFACE_CENTROID",
         status=FaceModelStatus.TRAINING,

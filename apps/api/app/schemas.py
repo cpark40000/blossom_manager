@@ -234,6 +234,18 @@ class FaceDatasetPhotoResponse(BaseModel):
     annotations: list[FaceAnnotationResponse] = Field(default_factory=list)
 
 
+class FaceLabelSuggestionResponse(BaseModel):
+    annotation_id: str
+    predicted_member_id: str | None
+    distance: float
+
+
+class FaceLabelSuggestionBatchResponse(BaseModel):
+    algorithm: str
+    distance_threshold: float
+    suggestions: list[FaceLabelSuggestionResponse] = Field(default_factory=list)
+
+
 class FaceAnnotationUpdate(BaseModel):
     member_id: str | None = None
     label_status: FaceLabelStatus
