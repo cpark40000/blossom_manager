@@ -53,7 +53,13 @@ export default function CalendarPage() {
         const dayEvents = events.filter(item => clubDateKey(new Date(item.start_at)) === dateKey);
         const daySpecials = specialDays.filter(item => item.date === dateKey);
         const weekday = new Date(year, month, day).getDay();
-        const classes = [dayEvents.length ? "scheduled" : "", weekday === 0 ? "sunday" : "", weekday === 6 ? "saturday" : "", daySpecials.some(item => item.kind === "HOLIDAY") ? "holiday" : ""].filter(Boolean).join(" ");
+        const hasOfficialEvent = dayEvents.some(item => item.is_official_attendance);
+        const scheduleClass = hasOfficialEvent
+          ? "scheduled"
+          : dayEvents.length
+            ? "unofficial-scheduled"
+            : "";
+        const classes = [scheduleClass, weekday === 0 ? "sunday" : "", weekday === 6 ? "saturday" : "", daySpecials.some(item => item.kind === "HOLIDAY") ? "holiday" : ""].filter(Boolean).join(" ");
         const dateDestination = dayEvents.length ? `/events/${dayEvents[0].id}` : `/events/new?date=${registrationDate(day)}`;
         const dateActionLabel = dayEvents.length ? "일정 상세" : "일정 등록";
         return <div className={classes} key={day}>
