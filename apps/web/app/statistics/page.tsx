@@ -95,7 +95,10 @@ export default function StatisticsPage() {
   const waterGroups = useMemo(() => buildDutyGroups("WATER", waterDefaultMemberIds, duties, members), [duties, members, waterDefaultMemberIds]);
   const historyYears = useMemo(() => [...new Set(awardHistory.map(item => item.year))].sort((left, right) => right - left), [awardHistory]);
   const visibleAwardHistory = useMemo(() => awardHistory.filter(item => historyYear === "ALL" || item.year === Number(historyYear)), [awardHistory, historyYear]);
-  const visibleAwardCandidates = useMemo(() => award.candidates.filter(item => item.score > 0), [award.candidates]);
+  const visibleAwardCandidates = useMemo(
+    () => award.candidates.filter(item => item.score > 0 && item.exclusion_reason !== "EXCLUDED_POSITION"),
+    [award.candidates],
+  );
   const canDecide = role === "ADMIN" || role === "OPERATOR";
 
   async function decide() {
