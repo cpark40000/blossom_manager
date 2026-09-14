@@ -42,6 +42,7 @@ export default function FaceLabelingPage() {
   const [model, setModel] = useState<FaceModel | null>(null);
   const [drawingMode, setDrawingMode] = useState(false);
   const [draftBox, setDraftBox] = useState<{ startX: number; startY: number; endX: number; endY: number } | null>(null);
+  const [recentMemberIds, setRecentMemberIds] = useState<string[]>([]);
 
   async function load() {
     try {
@@ -64,6 +65,10 @@ export default function FaceLabelingPage() {
   }
 
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    try { setRecentMemberIds(JSON.parse(localStorage.getItem("blossom_recent_face_labels") || "[]")); }
+    catch { setRecentMemberIds([]); }
+  }, []);
   const currentPhoto = photos[photoIndex];
   const currentPhotoDone = Boolean(currentPhoto?.detection_completed_at)
     && Boolean(currentPhoto?.annotations.every(face => face.label_status !== "UNLABELED"));
@@ -78,6 +83,10 @@ export default function FaceLabelingPage() {
       setImageUrl(objectUrl);
     }).catch(cause => setMessage(cause instanceof Error ? cause.message : "사진을 불러오지 못했습니다."));
     return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [currentPhoto?.id]);
+  useEffect(() => {
+    if (!currentPhoto) return;
+    setSelectedFaceId(currentPhoto.annotations.find(face => face.label_status === "UNLABELED")?.id ?? null);
   }, [currentPhoto?.id]);
 
   const progress = useMemo(() => {
@@ -123,7 +132,14 @@ export default function FaceLabelingPage() {
         annotations: photo.annotations.map(face => face.id === updated.id ? updated : face),
       } : photo));
       setModel(null);
-      setSelectedFaceId(updated.id);
+      if (memberId) {
+        setRecentMemberIds(current => {
+          const next = [memberId, ...current.filter(id => id !== memberId)].slice(0, 8);
+          localStorage.setItem("blossom_recent_face_labels", JSON.stringify(next));
+          return next;
+        });
+      }
+      setSelectedFaceId(currentPhoto.annotations.find(face => face.id !== updated.id && face.label_status === "UNLABELED")?.id ?? updated.id);
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "라벨을 저장하지 못했습니다."); }
   }
 
@@ -244,6 +260,16 @@ export default function FaceLabelingPage() {
         {drawingMode && <div className="face-drawing-layer" onPointerDown={beginBox} onPointerMove={moveBox} onPointerUp={finishBox} />}
         {draftBox && <div className="face-box draft" style={{ left: `${Math.min(draftBox.startX, draftBox.endX) / currentPhoto.width * 100}%`, top: `${Math.min(draftBox.startY, draftBox.endY) / currentPhoto.height * 100}%`, width: `${Math.abs(draftBox.endX - draftBox.startX) / currentPhoto.width * 100}%`, height: `${Math.abs(draftBox.endY - draftBox.startY) / currentPhoto.height * 100}%` }} />}
       </div>
+      {selectedFaceId && (() => {
+        const selectedFace = currentPhoto.annotations.find(face => face.id === selectedFaceId);
+        if (!selectedFace) return null;
+        const usedMemberIds = new Set(currentPhoto.annotations.filter(face => face.id !== selectedFace.id && face.label_status === "LABELED" && face.member_id).map(face => face.member_id));
+        const recentMembers = recentMemberIds
+          .map(id => members.find(member => member.id === id))
+          .filter((member): member is Member => member !== undefined)
+          .filter(member => !usedMemberIds.has(member.id));
+        return <div className="quick-face-labels"><b>선택한 얼굴 빠른 지정</b><div>{recentMembers.map(member => <button type="button" key={member.id} onClick={() => updateLabel(selectedFace, `member:${member.id}`)}>{member.name}</button>)}<button type="button" onClick={() => updateLabel(selectedFace, "UNKNOWN")}>미확인</button><button type="button" onClick={() => updateLabel(selectedFace, "IGNORE")}>제외</button></div></div>;
+      })()}
       <div className="face-label-list">{currentPhoto.annotations.map((face, index) => {
         const value = face.member_id ? `member:${face.member_id}` : face.label_status;
         const usedMemberIds = new Set(currentPhoto.annotations.filter(item => item.id !== face.id && item.label_status === "LABELED" && item.member_id).map(item => item.member_id));
