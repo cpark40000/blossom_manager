@@ -229,6 +229,36 @@ def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> N
         assert record.source_reference_id == recognition.id
         assert record.confirmed_at is None
         assert record.confirmed_by is None
+
+        second_photo = EventPhoto(event_id=event.id, storage_key="event/group-2.jpg", uploaded_by=admin.id)
+        session.add(second_photo); session.flush()
+        second_recognition = EventPhotoRecognition(
+            event_photo_id=second_photo.id,
+            model_version_id=model.id,
+            status=FaceRecognitionStatus.READY,
+            image_width=120,
+            image_height=80,
+            created_by=admin.id,
+        )
+        session.add(second_recognition); session.flush()
+        second_candidate = FaceRecognitionCandidate(
+            recognition_id=second_recognition.id,
+            face_index=0,
+            x=12, y=12, width=30, height=30,
+            detection_confidence=0.98,
+            predicted_member_id=member.id,
+            distance=42,
+        )
+        session.add(second_candidate); session.commit()
+        assert client.put(
+            f"/recognitions/{second_recognition.id}/candidates/{second_candidate.id}",
+            headers=admin_headers,
+            json={"review_status": "CONFIRMED", "member_id": member.id},
+        ).status_code == 200
+        assert client.post(
+            f"/recognitions/{second_recognition.id}/stage-attendance", headers=admin_headers
+        ).status_code == 200
+
         rejected = client.put(
             f"/recognitions/{recognition.id}/candidates/{candidate.id}",
             headers=admin_headers,
@@ -237,8 +267,9 @@ def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> N
         assert rejected.status_code == 200
         restaged = client.post(f"/recognitions/{recognition.id}/stage-attendance", headers=admin_headers)
         assert restaged.status_code == 200
-        assert restaged.json()["staged"] == 0
-        assert session.query(AttendanceRecord).filter_by(event_id=event.id, member_id=member.id).one_or_none() is None
+        assert restaged.json()["staged"] == 1
+        record = session.query(AttendanceRecord).filter_by(event_id=event.id, member_id=member.id).one()
+        assert record.source_reference_id == second_recognition.id
         event_id = event.id
         photo_id = photo.id
         recognition_id = recognition.id
@@ -250,6 +281,11 @@ def test_reviewed_face_candidates_are_staged_but_not_officially_confirmed() -> N
         ).status_code == 204
         assert session.get(EventPhoto, photo_id) is None
         assert session.get(EventPhotoRecognition, recognition_id) is None
+        assert session.query(AttendanceRecord).filter_by(event_id=event.id, member_id=member.id).one_or_none() is not None
+        assert client.delete(
+            f"/events/{event_id}/photos/{second_photo.id}", headers=admin_headers
+        ).status_code == 204
+        assert session.query(AttendanceRecord).filter_by(event_id=event.id, member_id=member.id).one_or_none() is None
     finally:
         app.dependency_overrides.clear()
         session.close()

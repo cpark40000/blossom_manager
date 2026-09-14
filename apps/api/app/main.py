@@ -140,6 +140,65 @@ def photo_recognition_response(
     )
 
 
+def reconcile_face_review_attendance(session: Session, event_id: str) -> tuple[int, int]:
+    """Rebuild unconfirmed face-review attendance from every surviving event photo."""
+    supporting_recognition_by_member: dict[str, str] = {}
+    rows = session.execute(
+        select(
+            FaceRecognitionCandidate.reviewed_member_id,
+            FaceRecognitionCandidate.recognition_id,
+        )
+        .join(
+            EventPhotoRecognition,
+            EventPhotoRecognition.id == FaceRecognitionCandidate.recognition_id,
+        )
+        .join(EventPhoto, EventPhoto.id == EventPhotoRecognition.event_photo_id)
+        .join(Member, Member.id == FaceRecognitionCandidate.reviewed_member_id)
+        .where(
+            EventPhoto.event_id == event_id,
+            EventPhotoRecognition.status == FaceRecognitionStatus.READY,
+            FaceRecognitionCandidate.review_status == FaceReviewStatus.CONFIRMED,
+            FaceRecognitionCandidate.reviewed_member_id.is_not(None),
+            Member.status == MemberStatus.ACTIVE,
+        )
+        .order_by(EventPhotoRecognition.created_at, FaceRecognitionCandidate.face_index)
+    ).all()
+    for member_id, recognition_id in rows:
+        supporting_recognition_by_member.setdefault(member_id, recognition_id)
+
+    staged_records = list(session.scalars(select(AttendanceRecord).where(
+        AttendanceRecord.event_id == event_id,
+        AttendanceRecord.source == AttendanceSource.FACE_REVIEW,
+        AttendanceRecord.confirmed_at.is_(None),
+    )))
+    for record in staged_records:
+        if record.member_id not in supporting_recognition_by_member:
+            session.delete(record)
+
+    staged = 0
+    skipped_confirmed = 0
+    for member_id, recognition_id in supporting_recognition_by_member.items():
+        record = session.scalar(select(AttendanceRecord).where(
+            AttendanceRecord.event_id == event_id,
+            AttendanceRecord.member_id == member_id,
+        ))
+        if record is not None and record.confirmed_at is not None:
+            skipped_confirmed += 1
+            continue
+        if record is not None and record.source != AttendanceSource.FACE_REVIEW:
+            continue
+        if record is None:
+            record = AttendanceRecord(event_id=event_id, member_id=member_id)
+            session.add(record)
+        record.status = AttendanceStatus.PRESENT
+        record.source = AttendanceSource.FACE_REVIEW
+        record.source_reference_id = recognition_id
+        record.confirmed_by = None
+        record.confirmed_at = None
+        staged += 1
+    return staged, skipped_confirmed
+
+
 def write_face_label_backup(session: Session) -> None:
     photos = list(session.scalars(select(FaceDatasetPhoto).order_by(FaceDatasetPhoto.source_filename)))
     annotations = list(session.scalars(select(FaceAnnotation).order_by(
@@ -590,6 +649,9 @@ def permanently_delete_member(
         raise HTTPException(status_code=409, detail="자신의 계정은 영구 삭제할 수 없습니다.")
 
     photo_keys = list(session.scalars(select(EventPhoto.storage_key).where(EventPhoto.uploaded_by == member.id)))
+    uploaded_photo_event_ids = set(session.scalars(select(EventPhoto.event_id).where(
+        EventPhoto.uploaded_by == member.id
+    )))
     uploaded_photo_ids = list(session.scalars(select(EventPhoto.id).where(EventPhoto.uploaded_by == member.id)))
     recognition_ids = list(session.scalars(select(EventPhotoRecognition.id).where(
         EventPhotoRecognition.event_photo_id.in_(uploaded_photo_ids)
@@ -653,6 +715,9 @@ def permanently_delete_member(
     )
     session.query(Account).filter_by(member_id=member.id).delete(synchronize_session=False)
     session.delete(member)
+    session.flush()
+    for event_id in uploaded_photo_event_ids:
+        reconcile_face_review_attendance(session, event_id)
     session.commit()
 
     if photo_keys:
@@ -1034,17 +1099,14 @@ def delete_event_photo(
         EventPhotoRecognition.event_photo_id == photo.id
     )))
     if recognition_ids:
-        session.query(AttendanceRecord).filter(
-            AttendanceRecord.source == AttendanceSource.FACE_REVIEW,
-            AttendanceRecord.source_reference_id.in_(recognition_ids),
-            AttendanceRecord.confirmed_at.is_(None),
-        ).delete(synchronize_session=False)
         session.query(FaceRecognitionCandidate).filter(
             FaceRecognitionCandidate.recognition_id.in_(recognition_ids)
         ).delete(synchronize_session=False)
         session.query(EventPhotoRecognition).filter(
             EventPhotoRecognition.id.in_(recognition_ids)
         ).delete(synchronize_session=False)
+        session.flush()
+        reconcile_face_review_attendance(session, event_id)
     storage_key = photo.storage_key
     session.delete(photo)
     session.commit()
@@ -1513,38 +1575,7 @@ def stage_recognized_attendance(
     if event is None:
         raise HTTPException(status_code=404, detail="event not found")
     ensure_event_is_not_future(event)
-    member_ids = set(session.scalars(select(FaceRecognitionCandidate.reviewed_member_id).where(
-        FaceRecognitionCandidate.recognition_id == recognition.id,
-        FaceRecognitionCandidate.review_status == FaceReviewStatus.CONFIRMED,
-        FaceRecognitionCandidate.reviewed_member_id.is_not(None),
-    )))
-    staged_for_this_recognition = list(session.scalars(select(AttendanceRecord).where(
-        AttendanceRecord.event_id == event.id,
-        AttendanceRecord.source == AttendanceSource.FACE_REVIEW,
-        AttendanceRecord.source_reference_id == recognition.id,
-        AttendanceRecord.confirmed_at.is_(None),
-    )))
-    for record in staged_for_this_recognition:
-        if record.member_id not in member_ids:
-            session.delete(record)
-    staged = 0
-    skipped_confirmed = 0
-    for member_id in member_ids:
-        record = session.scalar(select(AttendanceRecord).where(
-            AttendanceRecord.event_id == event.id, AttendanceRecord.member_id == member_id
-        ))
-        if record is not None and record.confirmed_at is not None:
-            skipped_confirmed += 1
-            continue
-        if record is None:
-            record = AttendanceRecord(event_id=event.id, member_id=member_id)
-            session.add(record)
-        record.status = AttendanceStatus.PRESENT
-        record.source = AttendanceSource.FACE_REVIEW
-        record.source_reference_id = recognition.id
-        record.confirmed_by = None
-        record.confirmed_at = None
-        staged += 1
+    staged, skipped_confirmed = reconcile_face_review_attendance(session, event.id)
     session.commit()
     return {"event_id": event.id, "staged": staged, "skipped_confirmed": skipped_confirmed}
 
